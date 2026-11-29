@@ -16,7 +16,8 @@ db.pragma('foreign_keys = ON');
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    workspace_hash TEXT NOT NULL,
+    username TEXT NOT NULL COLLATE NOCASE,
     anilist_id INTEGER,
     avatar_url TEXT,
     calendar_token TEXT NOT NULL,
@@ -26,7 +27,8 @@ db.exec(`
     include_planning_finales INTEGER NOT NULL DEFAULT 1,
     include_planning_all INTEGER NOT NULL DEFAULT 0,
     last_synced_at INTEGER,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    UNIQUE (workspace_hash, username)
   );
 
   CREATE TABLE IF NOT EXISTS media_cache (
@@ -82,6 +84,7 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS sync_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_hash TEXT NOT NULL DEFAULT '',
     user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     username TEXT NOT NULL,
     shows_total INTEGER NOT NULL,
@@ -92,8 +95,54 @@ db.exec(`
   );
 `);
 
+// One-time schema migration for pre-isolation databases:
+// Upgrades `users` to include `workspace_hash` + composite UNIQUE(workspace_hash, username)
+// and clears pre-isolation unowned user rows while keeping `media_cache` and `airing_episodes` warm.
+const userColumns = db.prepare(`PRAGMA table_info(users)`).all() as { name: string }[];
+if (!userColumns.some((col) => col.name === 'workspace_hash')) {
+  db.pragma('foreign_keys = OFF');
+  const migrateTx = db.transaction(() => {
+    db.exec(`
+      DELETE FROM sent_notifications;
+      DELETE FROM user_media;
+      DELETE FROM sync_runs;
+      DROP TABLE users;
+
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_hash TEXT NOT NULL,
+        username TEXT NOT NULL COLLATE NOCASE,
+        anilist_id INTEGER,
+        avatar_url TEXT,
+        calendar_token TEXT NOT NULL,
+        webhook_type TEXT CHECK (webhook_type IN ('discord', 'ntfy') OR webhook_type IS NULL),
+        webhook_url TEXT,
+        include_current INTEGER NOT NULL DEFAULT 1,
+        include_planning_finales INTEGER NOT NULL DEFAULT 1,
+        include_planning_all INTEGER NOT NULL DEFAULT 0,
+        last_synced_at INTEGER,
+        created_at INTEGER NOT NULL,
+        UNIQUE (workspace_hash, username)
+      );
+    `);
+  });
+  migrateTx();
+  db.pragma('foreign_keys = ON');
+}
+
+const syncRunColumns = db.prepare(`PRAGMA table_info(sync_runs)`).all() as { name: string }[];
+if (!syncRunColumns.some((col) => col.name === 'workspace_hash')) {
+  db.exec(`ALTER TABLE sync_runs ADD COLUMN workspace_hash TEXT NOT NULL DEFAULT ''`);
+}
+
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_users_workspace_hash ON users(workspace_hash);
+  CREATE INDEX IF NOT EXISTS idx_sync_runs_workspace ON sync_runs(workspace_hash);
+`);
+
 export interface DbUserRow {
   id: number;
+  workspace_hash: string;
   username: string;
   anilist_id: number | null;
   avatar_url: string | null;

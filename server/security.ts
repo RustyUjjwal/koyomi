@@ -231,3 +231,85 @@ export function parsePositiveInt(raw: unknown, label: string): number {
   }
   return num;
 }
+
+export const WORKSPACE_COOKIE_NAME = 'koyomi_ws';
+const WORKSPACE_SECRET_REGEX = /^[a-f0-9]{64}$/;
+
+export function generateWorkspaceSecret(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+export function hashWorkspaceSecret(secret: string): string {
+  return crypto.createHash('sha256').update(secret).digest('hex');
+}
+
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      out[key] = decodeURIComponent(val);
+    }
+  }
+  return out;
+}
+
+export function resolveOrCreateWorkspaceHash(
+  cookieHeader: string | undefined,
+  isHttps: boolean,
+  setCookieHeader: (value: string) => void
+): string {
+  const cookies = parseCookies(cookieHeader);
+  const existing = cookies[WORKSPACE_COOKIE_NAME];
+  if (existing && WORKSPACE_SECRET_REGEX.test(existing)) {
+    return hashWorkspaceSecret(existing);
+  }
+
+  const secret = generateWorkspaceSecret();
+  const attributes = [
+    `${WORKSPACE_COOKIE_NAME}=${secret}`,
+    'Path=/',
+    'Max-Age=31536000',
+    'HttpOnly',
+    ...(isHttps ? ['Secure', 'SameSite=None', 'Partitioned'] : []),
+  ];
+  setCookieHeader(attributes.join('; '));
+  return hashWorkspaceSecret(secret);
+}
+
+export function isSameOriginOrCustomHeader(params: {
+  method: string;
+  originHeader: string | undefined;
+  hostHeader: string | undefined;
+  forwardedHostHeader: string | undefined;
+  requestedWithHeader: string | undefined;
+}): boolean {
+  const method = params.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return true;
+  }
+
+  const expectedHost = (params.forwardedHostHeader || params.hostHeader || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+
+  if (params.originHeader) {
+    try {
+      const originHost = new URL(params.originHeader).host.toLowerCase();
+      if (!expectedHost || originHost !== expectedHost) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return params.requestedWithHeader === 'Koyomi';
+}
+

@@ -270,8 +270,8 @@ const markScheduleFetchedStmt = db.prepare(`
 `);
 
 const insertSyncRunStmt = db.prepare(`
-  INSERT INTO sync_runs (user_id, username, shows_total, cache_hits, shows_fetched, api_calls, created_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO sync_runs (workspace_hash, user_id, username, shows_total, cache_hits, shows_fetched, api_calls, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
 export async function syncUserFromAniList(
@@ -453,6 +453,7 @@ export async function syncUserFromAniList(
   }
 
   insertSyncRunStmt.run(
+    user.workspace_hash,
     userId,
     canonicalUsername,
     dedupedEntries.size,

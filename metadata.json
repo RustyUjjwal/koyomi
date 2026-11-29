@@ -2,5 +2,7 @@
   "name": "Koyomi — AniList Calendar & Webhook Feed",
   "description": "Binge-watcher iCalendar (.ics) feed and smart Discord/ntfy finale webhook alerts powered by AniList with per-show schedule caching.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

@@ -10,9 +10,11 @@ import type {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    credentials: 'same-origin',
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      'X-Requested-With': 'Koyomi',
       ...(init?.headers || {}),
     },
   });

@@ -206,7 +206,12 @@ export function SharedCacheView({ refreshSignal, onAddProfile }: SharedCacheView
                       </span>{' '}
                       <span className="text-slate-500">
                         ({show.watchers.slice(0, 3).join(', ')}
-                        {show.watchers.length > 3 ? ` +${show.watchers.length - 3}` : ''})
+                        {show.watchersCount > show.watchers.length
+                          ? `${show.watchers.length > 0 ? ' + ' : ''}${show.watchersCount - show.watchers.length} other`
+                          : show.watchers.length > 3
+                            ? ` +${show.watchers.length - 3}`
+                            : ''}
+                        )
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-700">

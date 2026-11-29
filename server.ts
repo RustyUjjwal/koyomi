@@ -15,8 +15,10 @@ import {
 } from './server/notifier.ts';
 import {
   generateCalendarToken,
+  isSameOriginOrCustomHeader,
   maskWebhookUrl,
   parsePositiveInt,
+  resolveOrCreateWorkspaceHash,
   validateAniListUsername,
   validateWebhookConfig,
   verifyCalendarToken,
@@ -62,6 +64,16 @@ function serializeUser(row: DbUserRow): UserProfile {
   };
 }
 
+function getOwnedUser(userId: number, workspaceHash: string): DbUserRow | undefined {
+  return db
+    .prepare(`SELECT * FROM users WHERE id = ? AND workspace_hash = ?`)
+    .get(userId, workspaceHash) as DbUserRow | undefined;
+}
+
+function getWorkspaceHash(res: Response): string {
+  return String(res.locals.workspaceHash || '');
+}
+
 async function startServer() {
   const app = express();
   const PORT = 3000;
@@ -75,6 +87,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // Public iCalendar (.ics) subscription endpoint
   // GET /cal/:username.ics?token=...
+  // Authenticated strictly by unguessable per-profile calendar_token
   // ---------------------------------------------------------------------------
   app.get('/cal/:filename', (req: Request, res: Response) => {
     const rawFilename = String(req.params.filename || '');
@@ -92,23 +105,30 @@ async function startServer() {
       return;
     }
 
-    const user = db
+    const candidates = db
       .prepare(`SELECT * FROM users WHERE username = ? COLLATE NOCASE`)
-      .get(username) as DbUserRow | undefined;
+      .all(username) as DbUserRow[];
 
-    if (!user) {
+    if (candidates.length === 0) {
       res.status(404).type('text/plain').send('Calendar feed not found.');
       return;
     }
 
     const providedToken = typeof req.query.token === 'string' ? req.query.token : '';
-    if (!verifyCalendarToken(providedToken, user.calendar_token)) {
+    let matchedUser: DbUserRow | null = null;
+    for (const candidate of candidates) {
+      if (verifyCalendarToken(providedToken, candidate.calendar_token)) {
+        matchedUser = candidate;
+      }
+    }
+
+    if (!matchedUser) {
       res.status(401).type('text/plain').send('Invalid or missing calendar feed token.');
       return;
     }
 
-    const { icsContent } = buildUserCalendarFeed(user);
-    const safeFileName = `${user.username.replace(/[^a-zA-Z0-9_-]/g, '_')}.ics`;
+    const { icsContent } = buildUserCalendarFeed(matchedUser);
+    const safeFileName = `${matchedUser.username.replace(/[^a-zA-Z0-9_-]/g, '_')}.ics`;
 
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
@@ -117,7 +137,7 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // API Routes
+  // Health Check (Public, non-sensitive)
   // ---------------------------------------------------------------------------
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
@@ -127,11 +147,51 @@ async function startServer() {
     });
   });
 
-  // List all tracked AniList users
+  // ---------------------------------------------------------------------------
+  // Browser-Private Workspace Isolation & CSRF Protection for all /api/* routes
+  // ---------------------------------------------------------------------------
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+
+    const csrfAllowed = isSameOriginOrCustomHeader({
+      method: req.method,
+      originHeader: req.headers.origin,
+      hostHeader: req.headers.host,
+      forwardedHostHeader:
+        typeof req.headers['x-forwarded-host'] === 'string'
+          ? req.headers['x-forwarded-host']
+          : undefined,
+      requestedWithHeader:
+        typeof req.headers['x-requested-with'] === 'string'
+          ? req.headers['x-requested-with']
+          : undefined,
+    });
+
+    if (!csrfAllowed) {
+      res.status(403).json({ error: 'Cross-origin request rejected.' });
+      return;
+    }
+
+    const forwardedProto =
+      typeof req.headers['x-forwarded-proto'] === 'string'
+        ? req.headers['x-forwarded-proto'].split(',')[0].trim()
+        : '';
+    const isHttps = req.secure || forwardedProto === 'https';
+
+    const workspaceHash = resolveOrCreateWorkspaceHash(req.headers.cookie, isHttps, (cookie) => {
+      res.append('Set-Cookie', cookie);
+    });
+
+    res.locals.workspaceHash = workspaceHash;
+    next();
+  });
+
+  // List only this browser workspace's tracked AniList profiles
   app.get('/api/users', (_req: Request, res: Response) => {
+    const workspaceHash = getWorkspaceHash(res);
     const rows = db
-      .prepare(`SELECT * FROM users ORDER BY created_at ASC`)
-      .all() as DbUserRow[];
+      .prepare(`SELECT * FROM users WHERE workspace_hash = ? ORDER BY created_at ASC`)
+      .all(workspaceHash) as DbUserRow[];
     res.json({
       users: rows.map(serializeUser),
       cronSchedule: getCronSchedule(),
@@ -139,9 +199,10 @@ async function startServer() {
     });
   });
 
-  // Add a tracked AniList user & perform immediate live sync
+  // Add a tracked AniList profile inside this browser workspace & perform live sync
   app.post('/api/users', async (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const username = validateAniListUsername(req.body?.username);
       const { webhookType, webhookUrl } = await validateWebhookConfig(
         req.body?.webhookType ?? null,
@@ -149,14 +210,14 @@ async function startServer() {
       );
 
       const existing = db
-        .prepare(`SELECT * FROM users WHERE username = ? COLLATE NOCASE`)
-        .get(username) as DbUserRow | undefined;
+        .prepare(
+          `SELECT * FROM users WHERE workspace_hash = ? AND username = ? COLLATE NOCASE`
+        )
+        .get(workspaceHash, username) as DbUserRow | undefined;
 
       if (existing) {
         const sync = await syncUserFromAniList(existing.id);
-        const updated = db
-          .prepare(`SELECT * FROM users WHERE id = ?`)
-          .get(existing.id) as DbUserRow;
+        const updated = getOwnedUser(existing.id, workspaceHash)!;
         res.status(200).json({ user: serializeUser(updated), sync, alreadyExisted: true });
         return;
       }
@@ -166,23 +227,23 @@ async function startServer() {
       const insert = db
         .prepare(
           `
-          INSERT INTO users (username, calendar_token, webhook_type, webhook_url, created_at)
-          VALUES (?, ?, ?, ?, ?)
+          INSERT INTO users (workspace_hash, username, calendar_token, webhook_type, webhook_url, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
         `
         )
-        .run(username, token, webhookType, webhookUrl, nowSec);
+        .run(workspaceHash, username, token, webhookType, webhookUrl, nowSec);
 
       const userId = Number(insert.lastInsertRowid);
 
       try {
         const sync = await syncUserFromAniList(userId);
-        const created = db
-          .prepare(`SELECT * FROM users WHERE id = ?`)
-          .get(userId) as DbUserRow;
+        const created = getOwnedUser(userId, workspaceHash)!;
         res.status(201).json({ user: serializeUser(created), sync, alreadyExisted: false });
       } catch (syncErr) {
-        // Roll back newly inserted user if AniList lookup fails (e.g., invalid username)
-        db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
+        db.prepare(`DELETE FROM users WHERE id = ? AND workspace_hash = ?`).run(
+          userId,
+          workspaceHash
+        );
         throw syncErr;
       }
     } catch (err) {
@@ -191,13 +252,20 @@ async function startServer() {
     }
   });
 
-  // Sync a user's CURRENT & PLANNING lists (reusing per-show schedule cache)
+  // Sync an owned profile's CURRENT & PLANNING lists (reusing shared per-show schedule cache)
   app.post('/api/users/:id/sync', async (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId = parsePositiveInt(req.params.id, 'user ID');
+      const existing = getOwnedUser(userId, workspaceHash);
+      if (!existing) {
+        res.status(404).json({ error: 'User profile not found.' });
+        return;
+      }
+
       const forceRefreshShows = Boolean(req.body?.forceRefreshShows);
       const sync = await syncUserFromAniList(userId, { forceRefreshShows });
-      const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as DbUserRow;
+      const user = getOwnedUser(userId, workspaceHash)!;
       res.json({ user: serializeUser(user), sync });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to sync AniList profile.';
@@ -205,13 +273,12 @@ async function startServer() {
     }
   });
 
-  // Update calendar feed options & webhook configuration
+  // Update calendar feed options & webhook configuration for an owned profile
   app.patch('/api/users/:id/settings', async (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId = parsePositiveInt(req.params.id, 'user ID');
-      const existing = db
-        .prepare(`SELECT * FROM users WHERE id = ?`)
-        .get(userId) as DbUserRow | undefined;
+      const existing = getOwnedUser(userId, workspaceHash);
       if (!existing) {
         res.status(404).json({ error: 'User profile not found.' });
         return;
@@ -256,7 +323,7 @@ async function startServer() {
             include_planning_all = ?,
             webhook_type = ?,
             webhook_url = ?
-        WHERE id = ?
+        WHERE id = ? AND workspace_hash = ?
       `
       ).run(
         includeCurrent,
@@ -264,10 +331,11 @@ async function startServer() {
         includePlanningAll,
         nextWebhookType,
         nextWebhookUrl,
-        userId
+        userId,
+        workspaceHash
       );
 
-      const updated = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as DbUserRow;
+      const updated = getOwnedUser(userId, workspaceHash)!;
       res.json({ user: serializeUser(updated) });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save settings.';
@@ -275,21 +343,24 @@ async function startServer() {
     }
   });
 
-  // Rotate secret calendar token
+  // Rotate secret calendar token for an owned profile
   app.post('/api/users/:id/rotate-token', (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId = parsePositiveInt(req.params.id, 'user ID');
-      const existing = db
-        .prepare(`SELECT * FROM users WHERE id = ?`)
-        .get(userId) as DbUserRow | undefined;
+      const existing = getOwnedUser(userId, workspaceHash);
       if (!existing) {
         res.status(404).json({ error: 'User profile not found.' });
         return;
       }
 
       const newToken = generateCalendarToken();
-      db.prepare(`UPDATE users SET calendar_token = ? WHERE id = ?`).run(newToken, userId);
-      const updated = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as DbUserRow;
+      db.prepare(`UPDATE users SET calendar_token = ? WHERE id = ? AND workspace_hash = ?`).run(
+        newToken,
+        userId,
+        workspaceHash
+      );
+      const updated = getOwnedUser(userId, workspaceHash)!;
       res.json({ user: serializeUser(updated) });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to rotate calendar token.';
@@ -297,11 +368,18 @@ async function startServer() {
     }
   });
 
-  // Remove a tracked profile
+  // Remove an owned tracked profile
   app.delete('/api/users/:id', (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId = parsePositiveInt(req.params.id, 'user ID');
-      db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
+      const result = db
+        .prepare(`DELETE FROM users WHERE id = ? AND workspace_hash = ?`)
+        .run(userId, workspaceHash);
+      if (result.changes === 0) {
+        res.status(404).json({ error: 'User profile not found.' });
+        return;
+      }
       res.json({ ok: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to delete profile.';
@@ -309,13 +387,12 @@ async function startServer() {
     }
   });
 
-  // User schedule view (upcoming & recent episodes across CURRENT & PLANNING)
+  // User schedule view (owned profile only)
   app.get('/api/users/:id/schedule', (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId = parsePositiveInt(req.params.id, 'user ID');
-      const user = db
-        .prepare(`SELECT * FROM users WHERE id = ?`)
-        .get(userId) as DbUserRow | undefined;
+      const user = getOwnedUser(userId, workspaceHash);
       if (!user) {
         res.status(404).json({ error: 'User profile not found.' });
         return;
@@ -385,7 +462,8 @@ async function startServer() {
         isFinale: Boolean(r.total_episodes && r.episode === r.total_episodes),
       }));
 
-      // Binge-ready finale candidates for this user's PLANNING list
+      // Binge-ready finale candidates for this user's PLANNING list (recent 30d + upcoming)
+      const bingeWindowStart = nowSec - 30 * 24 * 60 * 60;
       const bingeRows = db
         .prepare(
           `
@@ -413,10 +491,11 @@ async function startServer() {
             AND um.list_status = 'PLANNING'
             AND mc.episodes IS NOT NULL
             AND mc.episodes > 0
+            AND ae.airing_at >= ?
           ORDER BY ae.airing_at ASC
         `
         )
-        .all(EVENT_PLANNING_FINALE, userId) as {
+        .all(EVENT_PLANNING_FINALE, userId, bingeWindowStart) as {
         user_id: number;
         username: string;
         media_id: number;
@@ -462,13 +541,12 @@ async function startServer() {
     }
   });
 
-  // Preview raw RFC 5545 .ics calendar feed inside the dashboard
+  // Preview raw RFC 5545 .ics calendar feed (owned profile only)
   app.get('/api/users/:id/calendar-preview', (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId = parsePositiveInt(req.params.id, 'user ID');
-      const user = db
-        .prepare(`SELECT * FROM users WHERE id = ?`)
-        .get(userId) as DbUserRow | undefined;
+      const user = getOwnedUser(userId, workspaceHash);
       if (!user) {
         res.status(404).json({ error: 'User profile not found.' });
         return;
@@ -487,10 +565,17 @@ async function startServer() {
     }
   });
 
-  // Send a test webhook ping for a user
+  // Send a test webhook ping (owned profile only)
   app.post('/api/users/:id/test-webhook', async (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId = parsePositiveInt(req.params.id, 'user ID');
+      const user = getOwnedUser(userId, workspaceHash);
+      if (!user) {
+        res.status(404).json({ error: 'User profile not found.' });
+        return;
+      }
+
       const result = await sendTestWebhookForUser(userId);
       if (!result.ok) {
         res.status(502).json({ ok: false, error: result.error, status: result.status });
@@ -503,12 +588,18 @@ async function startServer() {
     }
   });
 
-  // Trigger check (runs smart finale detection across users or a single user)
+  // Trigger check scoped strictly to the caller's workspace
   app.post('/api/triggers/run', async (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId =
         req.body?.userId !== undefined ? parsePositiveInt(req.body.userId, 'user ID') : undefined;
-      const result = await runSmartTriggers({ userId });
+      if (userId !== undefined && !getOwnedUser(userId, workspaceHash)) {
+        res.status(404).json({ error: 'User profile not found.' });
+        return;
+      }
+
+      const result = await runSmartTriggers({ userId, workspaceHash });
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to run trigger check.';
@@ -516,13 +607,19 @@ async function startServer() {
     }
   });
 
-  // Sent notifications deduplication ledger
+  // Sent notifications deduplication ledger (scoped strictly to this browser workspace)
   app.get('/api/notifications', (req: Request, res: Response) => {
     try {
+      const workspaceHash = getWorkspaceHash(res);
       const userId =
         typeof req.query.userId === 'string' && req.query.userId
           ? parsePositiveInt(req.query.userId, 'user ID')
           : null;
+
+      if (userId !== null && !getOwnedUser(userId, workspaceHash)) {
+        res.status(404).json({ error: 'User profile not found.' });
+        return;
+      }
 
       const rows = (
         userId
@@ -545,12 +642,12 @@ async function startServer() {
                 FROM sent_notifications sn
                 INNER JOIN users u ON u.id = sn.user_id
                 INNER JOIN media_cache mc ON mc.media_id = sn.media_id
-                WHERE sn.user_id = ?
+                WHERE sn.user_id = ? AND u.workspace_hash = ?
                 ORDER BY sn.sent_at DESC
                 LIMIT 100
               `
               )
-              .all(userId)
+              .all(userId, workspaceHash)
           : db
               .prepare(
                 `
@@ -570,11 +667,12 @@ async function startServer() {
                 FROM sent_notifications sn
                 INNER JOIN users u ON u.id = sn.user_id
                 INNER JOIN media_cache mc ON mc.media_id = sn.media_id
+                WHERE u.workspace_hash = ?
                 ORDER BY sn.sent_at DESC
                 LIMIT 100
               `
               )
-              .all()
+              .all(workspaceHash)
       ) as {
         user_id: number;
         username: string;
@@ -612,8 +710,10 @@ async function startServer() {
     }
   });
 
-  // Shared per-show cache inspection
+  // Shared per-show cache inspection (strictly privacy-scoped: only shows tracked by this workspace,
+  // with anonymized global watcher counts and workspace-only usernames & sync runs)
   app.get('/api/cache/overview', (_req: Request, res: Response) => {
+    const workspaceHash = getWorkspaceHash(res);
     const nowSec = Math.floor(Date.now() / 1000);
     const ttlMinutes = getShowCacheTtlMinutes();
     const ttlSeconds = ttlMinutes * 60;
@@ -637,15 +737,22 @@ async function startServer() {
           (SELECT MIN(ae.airing_at) FROM airing_episodes ae WHERE ae.media_id = mc.media_id AND ae.airing_at >= ?) AS next_airing_at,
           (SELECT ae.episode FROM airing_episodes ae WHERE ae.media_id = mc.media_id AND ae.airing_at >= ? ORDER BY ae.airing_at ASC LIMIT 1) AS next_episode,
           COUNT(DISTINCT um.user_id) AS watchers_count,
-          GROUP_CONCAT(DISTINCT u.username) AS watchers_csv
+          GROUP_CONCAT(DISTINCT CASE WHEN u.workspace_hash = ? THEN u.username END) AS local_watchers_csv
         FROM media_cache mc
-        LEFT JOIN user_media um ON um.media_id = mc.media_id
-        LEFT JOIN users u ON u.id = um.user_id
+        INNER JOIN user_media um ON um.media_id = mc.media_id
+        INNER JOIN users u ON u.id = um.user_id
+        WHERE EXISTS (
+          SELECT 1
+          FROM user_media um_local
+          INNER JOIN users u_local ON u_local.id = um_local.user_id
+          WHERE um_local.media_id = mc.media_id
+            AND u_local.workspace_hash = ?
+        )
         GROUP BY mc.media_id
         ORDER BY watchers_count DESC, next_airing_at IS NULL ASC, next_airing_at ASC
       `
       )
-      .all(nowSec, nowSec) as {
+      .all(nowSec, nowSec, workspaceHash, workspaceHash) as {
       media_id: number;
       title_romaji: string;
       title_english: string | null;
@@ -661,7 +768,7 @@ async function startServer() {
       next_airing_at: number | null;
       next_episode: number | null;
       watchers_count: number;
-      watchers_csv: string | null;
+      local_watchers_csv: string | null;
     }[];
 
     const shows: CachedShowRecord[] = showRows.map((r) => {
@@ -683,7 +790,7 @@ async function startServer() {
         nextAiringAt: r.next_airing_at,
         nextEpisode: r.next_episode,
         watchersCount: r.watchers_count,
-        watchers: r.watchers_csv ? r.watchers_csv.split(',') : [],
+        watchers: r.local_watchers_csv ? r.local_watchers_csv.split(',').filter(Boolean) : [],
         isFresh,
       };
     });
@@ -697,9 +804,10 @@ async function startServer() {
           COALESCE(SUM(shows_fetched), 0) AS total_shows_fetched,
           COALESCE(SUM(api_calls), 0) AS total_api_calls
         FROM sync_runs
+        WHERE workspace_hash = ?
       `
       )
-      .get() as {
+      .get(workspaceHash) as {
       total_sync_runs: number;
       total_cache_hits: number;
       total_shows_fetched: number;
@@ -707,19 +815,32 @@ async function startServer() {
     };
 
     const episodeTotal = db
-      .prepare(`SELECT COUNT(*) AS cnt FROM airing_episodes`)
-      .get() as { cnt: number };
+      .prepare(
+        `
+        SELECT COUNT(*) AS cnt
+        FROM airing_episodes ae
+        WHERE EXISTS (
+          SELECT 1
+          FROM user_media um
+          INNER JOIN users u ON u.id = um.user_id
+          WHERE um.media_id = ae.media_id
+            AND u.workspace_hash = ?
+        )
+      `
+      )
+      .get(workspaceHash) as { cnt: number };
 
     const recentRuns = db
       .prepare(
         `
         SELECT id, username, shows_total, cache_hits, shows_fetched, api_calls, created_at
         FROM sync_runs
+        WHERE workspace_hash = ?
         ORDER BY created_at DESC, id DESC
         LIMIT 12
       `
       )
-      .all() as {
+      .all(workspaceHash) as {
       id: number;
       username: string;
       shows_total: number;

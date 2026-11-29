@@ -5,6 +5,20 @@ import { validateWebhookConfig } from './security.ts';
 import type { TriggerRunResult } from '../src/types.ts';
 
 export const EVENT_PLANNING_FINALE = 'PLANNING_FINALE_READY';
+export const RECENT_FINALE_LOOKBACK_SECONDS = 7 * 24 * 60 * 60; // 7 days
+
+function toSafeAsciiHeader(value: string, fallback: string): string {
+  const normalized = value
+    .replace(/[\u2018\u2019\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u2033]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2026/g, '...')
+    .normalize('NFKD')
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return normalized || fallback;
+}
 
 interface TriggerCandidateRow {
   user_id: number;
@@ -95,13 +109,20 @@ async function dispatchWebhookPayload(params: {
         ? `Test alert for ${params.username}. Koyomi will notify this topic when a Planning show airs its final episode.`
         : `Episode ${params.episode}/${params.totalEpisodes} has aired. ${params.title} from ${params.username}'s AniList Planning list is ready to binge.`;
 
+      const safeTitleHeader = params.isTest
+        ? 'Koyomi Webhook Connected'
+        : toSafeAsciiHeader(`Binge Ready: ${params.title}`, 'Binge Ready: Anime Finale');
+
       const headers: Record<string, string> = {
-        Title: params.isTest ? 'Koyomi Webhook Connected' : `Binge Ready: ${params.title}`,
+        Title: safeTitleHeader,
         Tags: 'tv',
         Priority: 'default',
       };
       if (params.siteUrl) {
-        headers.Click = params.siteUrl;
+        const safeClick = toSafeAsciiHeader(params.siteUrl, '');
+        if (safeClick) {
+          headers.Click = safeClick;
+        }
       }
 
       response = await fetch(validated.webhookUrl, {
@@ -114,10 +135,35 @@ async function dispatchWebhookPayload(params: {
     }
 
     if (!response.ok) {
+      let detail = '';
+      try {
+        const text = (await response.text()).slice(0, 200).trim();
+        if (text) {
+          try {
+            const parsed = JSON.parse(text) as { error?: string; message?: string };
+            detail = parsed.error || parsed.message || '';
+          } catch {
+            detail = text;
+          }
+        }
+      } catch {
+        // Ignore body read error
+      }
+
+      if (response.status === 429) {
+        const retryAfter = response.headers.get('Retry-After');
+        const retryHint = retryAfter ? ` Retry after ${retryAfter}s.` : '';
+        return {
+          ok: false,
+          status: 429,
+          error: `Rate limited by ${validated.webhookType === 'ntfy' ? 'ntfy.sh' : 'Discord'} (HTTP 429).${retryHint}${detail ? ` ${detail}` : ''}`,
+        };
+      }
+
       return {
         ok: false,
         status: response.status,
-        error: `Webhook endpoint returned HTTP ${response.status}.`,
+        error: `Webhook endpoint returned HTTP ${response.status}${detail ? `: ${detail}` : '.'}`,
       };
     }
 
@@ -136,15 +182,26 @@ export function getCronSchedule(): string {
   return cron.validate(expr) ? expr : '*/15 * * * *';
 }
 
-export async function runSmartTriggers(options: { userId?: number } = {}): Promise<TriggerRunResult> {
+export async function runSmartTriggers(
+  options: { userId?: number; workspaceHash?: string } = {}
+): Promise<TriggerRunResult> {
   const nowSec = Math.floor(Date.now() / 1000);
+  const lookbackStart = nowSec - RECENT_FINALE_LOOKBACK_SECONDS;
   const cronSchedule = getCronSchedule();
 
-  const userFilterSql = options.userId ? 'AND u.id = ?' : '';
-  const queryParams: unknown[] = [nowSec];
-  if (options.userId) queryParams.push(options.userId);
+  const filters: string[] = [];
+  const queryParams: unknown[] = [nowSec, lookbackStart];
+  if (options.userId) {
+    filters.push('AND u.id = ?');
+    queryParams.push(options.userId);
+  }
+  if (options.workspaceHash) {
+    filters.push('AND u.workspace_hash = ?');
+    queryParams.push(options.workspaceHash);
+  }
+  const extraFiltersSql = filters.join('\n        ');
 
-  // All PLANNING shows whose final episode (episode === episodes) has reached its airing timestamp
+  // PLANNING shows whose final episode (episode === episodes) aired within the last 7 days
   const allEligible = db
     .prepare(
       `
@@ -171,7 +228,8 @@ export async function runSmartTriggers(options: { userId?: number } = {}): Promi
         AND mc.episodes IS NOT NULL
         AND mc.episodes > 0
         AND ae.airing_at <= ?
-        ${userFilterSql}
+        AND ae.airing_at >= ?
+        ${extraFiltersSql}
       ORDER BY ae.airing_at DESC
     `
     )
@@ -186,8 +244,14 @@ export async function runSmartTriggers(options: { userId?: number } = {}): Promi
   let sentCount = 0;
   let failedCount = 0;
   let skippedDuplicates = 0;
+  let dispatchedInRun = 0;
+  const rateLimitedUsers = new Set<number>();
 
   for (const row of allEligible) {
+    if (rateLimitedUsers.has(row.user_id)) {
+      continue;
+    }
+
     const existing = checkSentStmt.get(row.user_id, row.media_id, EVENT_PLANNING_FINALE) as
       | { delivery_status: string }
       | undefined;
@@ -196,6 +260,12 @@ export async function runSmartTriggers(options: { userId?: number } = {}): Promi
       skippedDuplicates += 1;
       continue;
     }
+
+    // Pace outbound webhook calls gently to respect Discord / ntfy burst limits
+    if (dispatchedInRun > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    }
+    dispatchedInRun += 1;
 
     const title = row.title_english || row.title_romaji;
     const delivery = await dispatchWebhookPayload({
@@ -226,6 +296,9 @@ export async function runSmartTriggers(options: { userId?: number } = {}): Promi
       sentCount += 1;
     } else {
       failedCount += 1;
+      if (delivery.status === 429) {
+        rateLimitedUsers.add(row.user_id);
+      }
     }
   }
 
