@@ -1,4 +1,12 @@
-import { db, DbUserRow, getShowCacheTtlMinutes } from './db.ts';
+import type { InStatement } from '@libsql/client';
+import {
+  dbBatch,
+  dbExecute,
+  dbQueryAll,
+  dbQueryOne,
+  getShowCacheTtlMinutes,
+  type DbUserRow,
+} from './db.ts';
 import { sanitizeExternalUrl } from './security.ts';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
@@ -238,14 +246,11 @@ export interface SyncSummary {
   syncedAt: number;
 }
 
-const upsertMediaMetaStmt = db.prepare(`
+const UPSERT_MEDIA_META_SQL = `
   INSERT INTO media_cache (
     media_id, id_mal, title_romaji, title_english, cover_url, cover_color,
     episodes, status, format, season, season_year, site_url, schedule_fetched_at
-  ) VALUES (
-    @media_id, @id_mal, @title_romaji, @title_english, @cover_url, @cover_color,
-    @episodes, @status, @format, @season, @season_year, @site_url, NULL
-  )
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
   ON CONFLICT(media_id) DO UPDATE SET
     id_mal = excluded.id_mal,
     title_romaji = excluded.title_romaji,
@@ -258,50 +263,29 @@ const upsertMediaMetaStmt = db.prepare(`
     season = excluded.season,
     season_year = excluded.season_year,
     site_url = excluded.site_url
-`);
+`;
 
-const deleteUserMediaStmt = db.prepare(`DELETE FROM user_media WHERE user_id = ?`);
-
-const upsertUserMediaStmt = db.prepare(`
+const UPSERT_USER_MEDIA_SQL = `
   INSERT INTO user_media (user_id, media_id, list_status, progress, updated_at)
   VALUES (?, ?, ?, ?, ?)
   ON CONFLICT(user_id, media_id) DO UPDATE SET
     list_status = excluded.list_status,
     progress = excluded.progress,
     updated_at = excluded.updated_at
-`);
+`;
 
-const updateUserProfileStmt = db.prepare(`
-  UPDATE users
-  SET username = ?, anilist_id = ?, avatar_url = ?, last_synced_at = ?
-  WHERE id = ?
-`);
-
-const selectCacheRowStmt = db.prepare(`
-  SELECT media_id, status, schedule_fetched_at
-  FROM media_cache
-  WHERE media_id = ?
-`);
-
-const deleteShowEpisodesStmt = db.prepare(`DELETE FROM airing_episodes WHERE media_id = ?`);
-
-const insertShowEpisodeStmt = db.prepare(`
+const INSERT_SHOW_EPISODE_SQL = `
   INSERT OR REPLACE INTO airing_episodes (media_id, episode, airing_at)
   VALUES (?, ?, ?)
-`);
+`;
 
-const markScheduleFetchedStmt = db.prepare(`
+const MARK_SCHEDULE_FETCHED_SQL = `
   UPDATE media_cache
   SET episodes = COALESCE(?, episodes),
       status = COALESCE(?, status),
       schedule_fetched_at = ?
   WHERE media_id = ?
-`);
-
-const insertSyncRunStmt = db.prepare(`
-  INSERT INTO sync_runs (workspace_hash, user_id, username, shows_total, cache_hits, shows_fetched, api_calls, created_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`);
+`;
 
 export async function resolveAniListUser(identifier: {
   username?: string;
@@ -354,11 +338,40 @@ export async function resolveAniListUser(identifier: {
   );
 }
 
+async function fetchCachedMediaMap(
+  mediaIds: number[]
+): Promise<Map<number, { status: string | null; schedule_fetched_at: number | null }>> {
+  const result = new Map<number, { status: string | null; schedule_fetched_at: number | null }>();
+  const CHUNK_SIZE = 200;
+
+  for (let i = 0; i < mediaIds.length; i += CHUNK_SIZE) {
+    const chunk = mediaIds.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const rows = await dbQueryAll<{
+      media_id: number;
+      status: string | null;
+      schedule_fetched_at: number | null;
+    }>(
+      `SELECT media_id, status, schedule_fetched_at FROM media_cache WHERE media_id IN (${placeholders})`,
+      chunk
+    );
+    for (const row of rows) {
+      result.set(Number(row.media_id), {
+        status: row.status,
+        schedule_fetched_at:
+          row.schedule_fetched_at !== null ? Number(row.schedule_fetched_at) : null,
+      });
+    }
+  }
+
+  return result;
+}
+
 export async function syncUserFromAniList(
   userId: number,
   options: { forceRefreshShows?: boolean } = {}
 ): Promise<SyncSummary> {
-  const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as DbUserRow | undefined;
+  const user = await dbQueryOne<DbUserRow>(`SELECT * FROM users WHERE id = ?`, [userId]);
   if (!user) {
     throw new Error('User profile not found.');
   }
@@ -421,44 +434,54 @@ export async function syncUserFromAniList(
     }
   }
 
-  // Persist user profile + basic show metadata + user_media links atomically
-  const saveUserListsTx = db.transaction(() => {
-    updateUserProfileStmt.run(canonicalUsername, payload.User!.id, avatarUrl, nowSec, userId);
-    deleteUserMediaStmt.run(userId);
+  // Persist user profile + basic show metadata + user_media links in batched writes
+  const userListStatements: InStatement[] = [
+    {
+      sql: `UPDATE users SET username = ?, anilist_id = ?, avatar_url = ?, last_synced_at = ? WHERE id = ?`,
+      args: [canonicalUsername, payload.User.id, avatarUrl, nowSec, userId],
+    },
+    {
+      sql: `DELETE FROM user_media WHERE user_id = ?`,
+      args: [userId],
+    },
+  ];
 
-    for (const [mediaId, item] of dedupedEntries.entries()) {
-      upsertMediaMetaStmt.run({
-        media_id: mediaId,
-        id_mal: item.media.idMal ?? null,
-        title_romaji: item.media.title?.romaji || `AniList #${mediaId}`,
-        title_english: item.media.title?.english || null,
-        cover_url: sanitizeExternalUrl(item.media.coverImage?.large),
-        cover_color:
+  for (const [mediaId, item] of dedupedEntries.entries()) {
+    userListStatements.push(
+      {
+        sql: UPSERT_MEDIA_META_SQL,
+        args: [
+          mediaId,
+          item.media.idMal ?? null,
+          item.media.title?.romaji || `AniList #${mediaId}`,
+          item.media.title?.english || null,
+          sanitizeExternalUrl(item.media.coverImage?.large),
           item.media.coverImage?.color && /^#[0-9a-fA-F]{6}$/.test(item.media.coverImage.color)
             ? item.media.coverImage.color
             : null,
-        episodes: item.media.episodes ?? null,
-        status: item.media.status || null,
-        format: item.media.format || null,
-        season: item.media.season || null,
-        season_year: item.media.seasonYear ?? null,
-        site_url: sanitizeExternalUrl(item.media.siteUrl),
-      });
+          item.media.episodes ?? null,
+          item.media.status || null,
+          item.media.format || null,
+          item.media.season || null,
+          item.media.seasonYear ?? null,
+          sanitizeExternalUrl(item.media.siteUrl),
+        ],
+      },
+      {
+        sql: UPSERT_USER_MEDIA_SQL,
+        args: [userId, mediaId, item.listStatus, item.progress, nowSec],
+      }
+    );
+  }
+  await dbBatch(userListStatements);
 
-      upsertUserMediaStmt.run(userId, mediaId, item.listStatus, item.progress, nowSec);
-    }
-  });
-  saveUserListsTx();
-
-  // 2. Per-show schedule cache check: only fetch schedules for uncached or stale shows!
+  // 2. Batched per-show schedule cache check (1-2 queries instead of N sequential round-trips)
+  const cachedMap = await fetchCachedMediaMap(Array.from(dedupedEntries.keys()));
   const staleMediaIds: number[] = [];
   let cacheHits = 0;
 
   for (const [mediaId, item] of dedupedEntries.entries()) {
-    const cached = selectCacheRowStmt.get(mediaId) as
-      | { media_id: number; status: string | null; schedule_fetched_at: number | null }
-      | undefined;
-
+    const cached = cachedMap.get(mediaId);
     if (!options.forceRefreshShows && cached?.schedule_fetched_at) {
       const ageSec = nowSec - cached.schedule_fetched_at;
       const effectiveTtl =
@@ -484,46 +507,58 @@ export async function syncUserFromAniList(
     apiCalls += 1;
 
     const returnedIds = new Set<number>();
-    const saveSchedulesTx = db.transaction(() => {
-      for (const media of schedulePayload.Page?.media || []) {
-        returnedIds.add(media.id);
-        showsFetched += 1;
+    const scheduleStatements: InStatement[] = [];
 
-        const episodeMap = new Map<number, number>();
-        for (const node of media.airedSchedule?.nodes || []) {
-          if (Number.isInteger(node.episode) && Number.isInteger(node.airingAt)) {
-            episodeMap.set(node.episode, node.airingAt);
-          }
-        }
-        for (const node of media.upcomingSchedule?.nodes || []) {
-          if (Number.isInteger(node.episode) && Number.isInteger(node.airingAt)) {
-            episodeMap.set(node.episode, node.airingAt);
-          }
-        }
-        if (
-          media.nextAiringEpisode &&
-          Number.isInteger(media.nextAiringEpisode.episode) &&
-          Number.isInteger(media.nextAiringEpisode.airingAt)
-        ) {
-          episodeMap.set(media.nextAiringEpisode.episode, media.nextAiringEpisode.airingAt);
-        }
+    for (const media of schedulePayload.Page?.media || []) {
+      returnedIds.add(media.id);
+      showsFetched += 1;
 
-        deleteShowEpisodesStmt.run(media.id);
-        for (const [ep, airingAt] of episodeMap.entries()) {
-          insertShowEpisodeStmt.run(media.id, ep, airingAt);
-        }
-
-        markScheduleFetchedStmt.run(media.episodes ?? null, media.status ?? null, nowSec, media.id);
-      }
-
-      // Mark any IDs not returned as checked so we don't spin on missing entries
-      for (const id of batch) {
-        if (!returnedIds.has(id)) {
-          markScheduleFetchedStmt.run(null, null, nowSec, id);
+      const episodeMap = new Map<number, number>();
+      for (const node of media.airedSchedule?.nodes || []) {
+        if (Number.isInteger(node.episode) && Number.isInteger(node.airingAt)) {
+          episodeMap.set(node.episode, node.airingAt);
         }
       }
-    });
-    saveSchedulesTx();
+      for (const node of media.upcomingSchedule?.nodes || []) {
+        if (Number.isInteger(node.episode) && Number.isInteger(node.airingAt)) {
+          episodeMap.set(node.episode, node.airingAt);
+        }
+      }
+      if (
+        media.nextAiringEpisode &&
+        Number.isInteger(media.nextAiringEpisode.episode) &&
+        Number.isInteger(media.nextAiringEpisode.airingAt)
+      ) {
+        episodeMap.set(media.nextAiringEpisode.episode, media.nextAiringEpisode.airingAt);
+      }
+
+      scheduleStatements.push({
+        sql: `DELETE FROM airing_episodes WHERE media_id = ?`,
+        args: [media.id],
+      });
+      for (const [ep, airingAt] of episodeMap.entries()) {
+        scheduleStatements.push({
+          sql: INSERT_SHOW_EPISODE_SQL,
+          args: [media.id, ep, airingAt],
+        });
+      }
+      scheduleStatements.push({
+        sql: MARK_SCHEDULE_FETCHED_SQL,
+        args: [media.episodes ?? null, media.status ?? null, nowSec, media.id],
+      });
+    }
+
+    // Mark any IDs not returned as checked so we don't spin on missing entries
+    for (const id of batch) {
+      if (!returnedIds.has(id)) {
+        scheduleStatements.push({
+          sql: MARK_SCHEDULE_FETCHED_SQL,
+          args: [null, null, nowSec, id],
+        });
+      }
+    }
+
+    await dbBatch(scheduleStatements);
   }
 
   let currentCount = 0;
@@ -533,15 +568,21 @@ export async function syncUserFromAniList(
     else planningCount += 1;
   }
 
-  insertSyncRunStmt.run(
-    user.workspace_hash,
-    userId,
-    canonicalUsername,
-    dedupedEntries.size,
-    cacheHits,
-    showsFetched,
-    apiCalls,
-    nowSec
+  await dbExecute(
+    `
+      INSERT INTO sync_runs (workspace_hash, user_id, username, shows_total, cache_hits, shows_fetched, api_calls, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+    [
+      user.workspace_hash,
+      userId,
+      canonicalUsername,
+      dedupedEntries.size,
+      cacheHits,
+      showsFetched,
+      apiCalls,
+      nowSec,
+    ]
   );
 
   return {
@@ -566,9 +607,8 @@ export async function refreshStaleSharedShows(limit = 50): Promise<{
   const staleBefore = nowSec - ttlSeconds;
 
   // Only refresh shows actively tracked by at least 1 user that are RELEASING or NOT_YET_RELEASED
-  const rows = db
-    .prepare(
-      `
+  const rows = await dbQueryAll<{ media_id: number }>(
+    `
       SELECT DISTINCT mc.media_id
       FROM media_cache mc
       INNER JOIN user_media um ON um.media_id = mc.media_id
@@ -576,47 +616,57 @@ export async function refreshStaleSharedShows(limit = 50): Promise<{
         AND (mc.schedule_fetched_at IS NULL OR mc.schedule_fetched_at < ?)
       ORDER BY COALESCE(mc.schedule_fetched_at, 0) ASC
       LIMIT ?
-    `
-    )
-    .all(staleBefore, limit) as { media_id: number }[];
+    `,
+    [staleBefore, limit]
+  );
 
   if (rows.length === 0) {
     return { refreshedShows: 0, apiCalls: 0 };
   }
 
-  const ids = rows.map((r) => r.media_id);
+  const ids = rows.map((r) => Number(r.media_id));
   const schedulePayload = await queryAniList<BatchSchedulesPayload>(BATCH_SCHEDULES_QUERY, {
     ids,
     page: 1,
   });
 
   let refreshedShows = 0;
-  const tx = db.transaction(() => {
-    for (const media of schedulePayload.Page?.media || []) {
-      refreshedShows += 1;
-      const episodeMap = new Map<number, number>();
-      for (const node of media.airedSchedule?.nodes || []) {
-        if (Number.isInteger(node.episode) && Number.isInteger(node.airingAt)) {
-          episodeMap.set(node.episode, node.airingAt);
-        }
-      }
-      for (const node of media.upcomingSchedule?.nodes || []) {
-        if (Number.isInteger(node.episode) && Number.isInteger(node.airingAt)) {
-          episodeMap.set(node.episode, node.airingAt);
-        }
-      }
-      if (media.nextAiringEpisode) {
-        episodeMap.set(media.nextAiringEpisode.episode, media.nextAiringEpisode.airingAt);
-      }
+  const statements: InStatement[] = [];
 
-      deleteShowEpisodesStmt.run(media.id);
-      for (const [ep, airingAt] of episodeMap.entries()) {
-        insertShowEpisodeStmt.run(media.id, ep, airingAt);
+  for (const media of schedulePayload.Page?.media || []) {
+    refreshedShows += 1;
+    const episodeMap = new Map<number, number>();
+    for (const node of media.airedSchedule?.nodes || []) {
+      if (Number.isInteger(node.episode) && Number.isInteger(node.airingAt)) {
+        episodeMap.set(node.episode, node.airingAt);
       }
-      markScheduleFetchedStmt.run(media.episodes ?? null, media.status ?? null, nowSec, media.id);
     }
-  });
-  tx();
+    for (const node of media.upcomingSchedule?.nodes || []) {
+      if (Number.isInteger(node.episode) && Number.isInteger(node.airingAt)) {
+        episodeMap.set(node.episode, node.airingAt);
+      }
+    }
+    if (media.nextAiringEpisode) {
+      episodeMap.set(media.nextAiringEpisode.episode, media.nextAiringEpisode.airingAt);
+    }
+
+    statements.push({
+      sql: `DELETE FROM airing_episodes WHERE media_id = ?`,
+      args: [media.id],
+    });
+    for (const [ep, airingAt] of episodeMap.entries()) {
+      statements.push({
+        sql: INSERT_SHOW_EPISODE_SQL,
+        args: [media.id, ep, airingAt],
+      });
+    }
+    statements.push({
+      sql: MARK_SCHEDULE_FETCHED_SQL,
+      args: [media.episodes ?? null, media.status ?? null, nowSec, media.id],
+    });
+  }
+
+  await dbBatch(statements);
 
   return { refreshedShows, apiCalls: 1 };
 }

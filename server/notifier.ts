@@ -1,6 +1,4 @@
-import cron from 'node-cron';
-import { refreshStaleSharedShows } from './anilist.ts';
-import { db, DbUserRow } from './db.ts';
+import { dbExecute, dbQueryAll, dbQueryOne, type DbUserRow, type SqlArgs } from './db.ts';
 import { validateWebhookConfig } from './security.ts';
 import type { TriggerRunResult } from '../src/types.ts';
 
@@ -35,7 +33,7 @@ interface TriggerCandidateRow {
   airing_at: number;
 }
 
-const insertSentNotificationStmt = db.prepare(`
+const UPSERT_SENT_NOTIFICATION_SQL = `
   INSERT INTO sent_notifications (
     user_id, media_id, event_type, episode, total_episodes,
     webhook_type, delivery_status, http_status, error_message, sent_at
@@ -48,7 +46,7 @@ const insertSentNotificationStmt = db.prepare(`
     http_status = excluded.http_status,
     error_message = excluded.error_message,
     sent_at = excluded.sent_at
-`);
+`;
 
 async function dispatchWebhookPayload(params: {
   webhookType: 'discord' | 'ntfy';
@@ -177,9 +175,15 @@ async function dispatchWebhookPayload(params: {
   }
 }
 
+const CRON_FIELD_REGEX = /^(\*|[0-9,-/]+)$/;
+
 export function getCronSchedule(): string {
   const expr = (process.env.CRON_SCHEDULE || '*/15 * * * *').trim();
-  return cron.validate(expr) ? expr : '*/15 * * * *';
+  const parts = expr.split(/\s+/);
+  if (parts.length === 5 && parts.every((part) => CRON_FIELD_REGEX.test(part))) {
+    return expr;
+  }
+  return '*/15 * * * *';
 }
 
 export async function runSmartTriggers(
@@ -190,7 +194,7 @@ export async function runSmartTriggers(
   const cronSchedule = getCronSchedule();
 
   const filters: string[] = [];
-  const queryParams: unknown[] = [nowSec, lookbackStart];
+  const queryParams: SqlArgs = [nowSec, lookbackStart];
   if (options.userId) {
     filters.push('AND u.id = ?');
     queryParams.push(options.userId);
@@ -202,9 +206,8 @@ export async function runSmartTriggers(
   const extraFiltersSql = filters.join('\n        ');
 
   // PLANNING shows whose final episode (episode === episodes) aired within the last 7 days
-  const allEligible = db
-    .prepare(
-      `
+  const allEligible = await dbQueryAll<TriggerCandidateRow>(
+    `
       SELECT
         u.id AS user_id,
         u.username,
@@ -231,15 +234,29 @@ export async function runSmartTriggers(
         AND ae.airing_at >= ?
         ${extraFiltersSql}
       ORDER BY ae.airing_at DESC
-    `
-    )
-    .all(...queryParams) as TriggerCandidateRow[];
+    `,
+    queryParams
+  );
 
-  const checkSentStmt = db.prepare(`
-    SELECT delivery_status
-    FROM sent_notifications
-    WHERE user_id = ? AND media_id = ? AND event_type = ?
-  `);
+  // Batch-load already-sent deduplication keys in 1 query instead of N round-trips
+  const alreadySentKeys = new Set<string>();
+  if (allEligible.length > 0) {
+    const distinctUserIds = Array.from(new Set(allEligible.map((r) => Number(r.user_id))));
+    const placeholders = distinctUserIds.map(() => '?').join(', ');
+    const sentRows = await dbQueryAll<{ user_id: number; media_id: number }>(
+      `
+        SELECT user_id, media_id
+        FROM sent_notifications
+        WHERE event_type = ?
+          AND delivery_status = 'sent'
+          AND user_id IN (${placeholders})
+      `,
+      [EVENT_PLANNING_FINALE, ...distinctUserIds]
+    );
+    for (const s of sentRows) {
+      alreadySentKeys.add(`${Number(s.user_id)}:${Number(s.media_id)}`);
+    }
+  }
 
   let sentCount = 0;
   let failedCount = 0;
@@ -248,15 +265,14 @@ export async function runSmartTriggers(
   const rateLimitedUsers = new Set<number>();
 
   for (const row of allEligible) {
-    if (rateLimitedUsers.has(row.user_id)) {
+    const rowUserId = Number(row.user_id);
+    const rowMediaId = Number(row.media_id);
+
+    if (rateLimitedUsers.has(rowUserId)) {
       continue;
     }
 
-    const existing = checkSentStmt.get(row.user_id, row.media_id, EVENT_PLANNING_FINALE) as
-      | { delivery_status: string }
-      | undefined;
-
-    if (existing?.delivery_status === 'sent') {
+    if (alreadySentKeys.has(`${rowUserId}:${rowMediaId}`)) {
       skippedDuplicates += 1;
       continue;
     }
@@ -272,32 +288,33 @@ export async function runSmartTriggers(
       webhookType: row.webhook_type,
       webhookUrl: row.webhook_url,
       title,
-      episode: row.episode,
-      totalEpisodes: row.episodes,
+      episode: Number(row.episode),
+      totalEpisodes: Number(row.episodes),
       username: row.username,
       coverUrl: row.cover_url,
       siteUrl: row.site_url,
     });
 
-    insertSentNotificationStmt.run(
-      row.user_id,
-      row.media_id,
+    await dbExecute(UPSERT_SENT_NOTIFICATION_SQL, [
+      rowUserId,
+      rowMediaId,
       EVENT_PLANNING_FINALE,
-      row.episode,
-      row.episodes,
+      Number(row.episode),
+      Number(row.episodes),
       row.webhook_type,
       delivery.ok ? 'sent' : 'failed',
       delivery.status,
       delivery.error,
-      nowSec
-    );
+      nowSec,
+    ]);
 
     if (delivery.ok) {
       sentCount += 1;
+      alreadySentKeys.add(`${rowUserId}:${rowMediaId}`);
     } else {
       failedCount += 1;
       if (delivery.status === 429) {
-        rateLimitedUsers.add(row.user_id);
+        rateLimitedUsers.add(rowUserId);
       }
     }
   }
@@ -318,7 +335,7 @@ export async function sendTestWebhookForUser(userId: number): Promise<{
   status: number | null;
   error: string | null;
 }> {
-  const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as DbUserRow | undefined;
+  const user = await dbQueryOne<DbUserRow>(`SELECT * FROM users WHERE id = ?`, [userId]);
   if (!user) {
     throw new Error('User profile not found.');
   }
@@ -336,32 +353,5 @@ export async function sendTestWebhookForUser(userId: number): Promise<{
     coverUrl: null,
     siteUrl: 'https://anilist.co',
     isTest: true,
-  });
-}
-
-let cronStarted = false;
-
-export function startCronScheduler(): void {
-  if (cronStarted) return;
-  cronStarted = true;
-
-  const schedule = getCronSchedule();
-  cron.schedule(schedule, async () => {
-    try {
-      await refreshStaleSharedShows(50);
-    } catch (err) {
-      console.error('[koyomi-cron] Shared show cache refresh failed:', err);
-    }
-
-    try {
-      const result = await runSmartTriggers();
-      if (result.sentCount > 0 || result.failedCount > 0) {
-        console.log(
-          `[koyomi-cron] Triggers checked: sent=${result.sentCount}, failed=${result.failedCount}, duplicates_skipped=${result.skippedDuplicates}`
-        );
-      }
-    } catch (err) {
-      console.error('[koyomi-cron] Trigger run failed:', err);
-    }
   });
 }

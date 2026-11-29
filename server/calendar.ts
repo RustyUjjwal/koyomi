@@ -1,5 +1,5 @@
 import ical, { ICalCalendarMethod } from 'ical-generator';
-import { db, DbUserRow } from './db.ts';
+import { dbQueryAll, type DbUserRow } from './db.ts';
 
 interface CalendarEpisodeRow {
   media_id: number;
@@ -14,17 +14,16 @@ interface CalendarEpisodeRow {
   airing_at: number;
 }
 
-export function buildUserCalendarFeed(user: DbUserRow): {
+export async function buildUserCalendarFeed(user: DbUserRow): Promise<{
   icsContent: string;
   eventCount: number;
-} {
+}> {
   const nowSec = Math.floor(Date.now() / 1000);
   const windowStart = nowSec - 14 * 24 * 60 * 60; // 14 days back
   const windowEnd = nowSec + 120 * 24 * 60 * 60; // 120 days ahead
 
-  const rows = db
-    .prepare(
-      `
+  const rows = await dbQueryAll<CalendarEpisodeRow>(
+    `
       SELECT
         mc.media_id,
         mc.title_romaji,
@@ -43,9 +42,9 @@ export function buildUserCalendarFeed(user: DbUserRow): {
         AND ae.airing_at >= ?
         AND ae.airing_at <= ?
       ORDER BY ae.airing_at ASC, mc.media_id ASC
-    `
-    )
-    .all(user.id, windowStart, windowEnd) as CalendarEpisodeRow[];
+    `,
+    [user.id, windowStart, windowEnd]
+  );
 
   const calendar = ical({
     name: `Koyomi — ${user.username} Anime Schedule`,
