@@ -3,7 +3,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { syncUserFromAniList } from './server/anilist.ts';
+import { resolveAniListUser, syncUserFromAniList } from './server/anilist.ts';
 import { buildUserCalendarFeed } from './server/calendar.ts';
 import { db, DbUserRow, getShowCacheTtlMinutes } from './server/db.ts';
 import {
@@ -14,9 +14,11 @@ import {
   startCronScheduler,
 } from './server/notifier.ts';
 import {
+  WORKSPACE_HEADER_NAME,
   generateCalendarToken,
   isSameOriginOrCustomHeader,
   maskWebhookUrl,
+  parseAniListIdentifier,
   parsePositiveInt,
   resolveOrCreateWorkspaceHash,
   validateAniListUsername,
@@ -178,8 +180,18 @@ async function startServer() {
         : '';
     const isHttps = req.secure || forwardedProto === 'https';
 
-    const workspaceHash = resolveOrCreateWorkspaceHash(req.headers.cookie, isHttps, (cookie) => {
-      res.append('Set-Cookie', cookie);
+    const headerSecret =
+      typeof req.headers[WORKSPACE_HEADER_NAME] === 'string'
+        ? req.headers[WORKSPACE_HEADER_NAME]
+        : undefined;
+
+    const workspaceHash = resolveOrCreateWorkspaceHash({
+      headerSecret,
+      cookieHeader: req.headers.cookie,
+      isHttps,
+      setCookieHeader: (cookie) => {
+        res.append('Set-Cookie', cookie);
+      },
     });
 
     res.locals.workspaceHash = workspaceHash;
@@ -203,17 +215,20 @@ async function startServer() {
   app.post('/api/users', async (req: Request, res: Response) => {
     try {
       const workspaceHash = getWorkspaceHash(res);
-      const username = validateAniListUsername(req.body?.username);
+      const identifier = parseAniListIdentifier(req.body?.username);
       const { webhookType, webhookUrl } = await validateWebhookConfig(
         req.body?.webhookType ?? null,
         req.body?.webhookUrl ?? null
       );
 
+      // Resolve canonical username and AniList numeric ID first (supports username, numeric ID, or URL)
+      const resolved = await resolveAniListUser(identifier);
+
       const existing = db
         .prepare(
-          `SELECT * FROM users WHERE workspace_hash = ? AND username = ? COLLATE NOCASE`
+          `SELECT * FROM users WHERE workspace_hash = ? AND (anilist_id = ? OR username = ? COLLATE NOCASE)`
         )
-        .get(workspaceHash, username) as DbUserRow | undefined;
+        .get(workspaceHash, resolved.id, resolved.name) as DbUserRow | undefined;
 
       if (existing) {
         const sync = await syncUserFromAniList(existing.id);
@@ -227,11 +242,20 @@ async function startServer() {
       const insert = db
         .prepare(
           `
-          INSERT INTO users (workspace_hash, username, calendar_token, webhook_type, webhook_url, created_at)
-          VALUES (?, ?, ?, ?, ?, ?)
+          INSERT INTO users (workspace_hash, username, anilist_id, avatar_url, calendar_token, webhook_type, webhook_url, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `
         )
-        .run(workspaceHash, username, token, webhookType, webhookUrl, nowSec);
+        .run(
+          workspaceHash,
+          resolved.name,
+          resolved.id,
+          resolved.avatarUrl,
+          token,
+          webhookType,
+          webhookUrl,
+          nowSec
+        );
 
       const userId = Number(insert.lastInsertRowid);
 

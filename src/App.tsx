@@ -4,6 +4,7 @@ import {
   Calendar,
   CalendarClock,
   Database,
+  Info,
   Menu,
   Plus,
   RefreshCw,
@@ -14,17 +15,18 @@ import type { BingeCandidate, ScheduleEpisodeItem, UserProfile } from './types.t
 import { api, SyncResponse } from './lib/api.ts';
 import { AddProfileForm } from './components/AddProfileForm.tsx';
 import { CalendarFeedView } from './components/CalendarFeedView.tsx';
+import { PrivacyInfoModal } from './components/PrivacyInfoModal.tsx';
 import { ScheduleView } from './components/ScheduleView.tsx';
 import { SharedCacheView } from './components/SharedCacheView.tsx';
 import { WebhooksView } from './components/WebhooksView.tsx';
 
 type NavTab = 'schedule' | 'calendar' | 'webhooks' | 'cache';
 
-const NAV_ITEMS: { id: NavTab; label: string; icon: typeof CalendarClock }[] = [
-  { id: 'schedule', label: 'Schedule', icon: CalendarClock },
-  { id: 'calendar', label: 'Calendar Feed', icon: Calendar },
-  { id: 'webhooks', label: 'Webhooks', icon: Bell },
-  { id: 'cache', label: 'Shared Cache', icon: Database },
+const NAV_ITEMS: { id: NavTab; label: string; mobileLabel: string; icon: typeof CalendarClock }[] = [
+  { id: 'schedule', label: 'Schedule', mobileLabel: 'Schedule', icon: CalendarClock },
+  { id: 'calendar', label: 'Calendar Feed', mobileLabel: 'Calendar', icon: Calendar },
+  { id: 'webhooks', label: 'Webhooks', mobileLabel: 'Webhooks', icon: Bell },
+  { id: 'cache', label: 'Shared Cache', mobileLabel: 'Cache', icon: Database },
 ];
 
 export default function App() {
@@ -41,6 +43,7 @@ export default function App() {
 
   const [syncing, setSyncing] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showInfoModal, setShowInfoModal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cacheRefreshSignal, setCacheRefreshSignal] = useState(0);
   const [banner, setBanner] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
@@ -182,9 +185,9 @@ export default function App() {
           type="button"
           onClick={() => setMobileMenuOpen(false)}
           aria-label="Close navigation"
-          className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-md cursor-pointer"
+          className="lg:hidden min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center text-slate-500 hover:text-slate-900 rounded-lg cursor-pointer"
         >
-          <X className="w-4 h-4" />
+          <X className="w-5 h-5" />
         </button>
       </div>
 
@@ -279,17 +282,25 @@ export default function App() {
                       onClick={() => handleDeleteUser(u)}
                       aria-label={`Remove ${u.username}`}
                       title={`Remove ${u.username}`}
-                      className="p-1 text-slate-400 hover:text-red-700 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-red-700 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100 transition-opacity cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
                     </button>
                   </div>
                 );
               })}
             </div>
-            <p className="px-2 pt-1 text-[11px] text-slate-400">
-              Private to this browser
-            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setShowInfoModal(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full px-2 pt-1 flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-indigo-700 transition-colors cursor-pointer"
+            >
+              <Info className="w-3.5 h-3.5 shrink-0" />
+              <span>Private to this browser · How data works</span>
+            </button>
           </>
         )}
       </div>
@@ -318,18 +329,18 @@ export default function App() {
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Contextual Top Bar */}
-        <header className="h-14 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Contextual Top Bar (scrolls naturally on mobile so fixed bottom nav stays well under 15% sticky cap) */}
+        <header className="h-14 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 lg:sticky lg:top-0 z-20">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation"
-              className="lg:hidden p-1.5 -ml-1 text-slate-600 hover:text-slate-900 rounded-md cursor-pointer"
+              aria-label="Open profiles and menu"
+              className="lg:hidden min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-slate-600 hover:text-slate-900 rounded-lg cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2 text-sm min-w-0 truncate">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-sm min-w-0 truncate">
               <span className="text-slate-400 hidden sm:inline">Koyomi</span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
@@ -342,51 +353,66 @@ export default function App() {
                   <span className="text-slate-300" aria-hidden="true">
                     /
                   </span>
-                  <span className="text-slate-600 truncate">{activeUser.username}</span>
+                  <span className="text-slate-600 truncate max-w-[110px] sm:max-w-[200px]">
+                    {activeUser.username}
+                  </span>
                 </>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowInfoModal(true)}
+              aria-label="Data and privacy info"
+              title="How your data is stored"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-2 sm:px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:text-slate-900 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Info className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden md:inline">Info</span>
+            </button>
             {activeUser && (
               <button
                 type="button"
                 disabled={syncing}
                 onClick={() => handleSyncActive(false)}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                aria-label="Sync AniList"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                {syncing ? 'Syncing...' : 'Sync AniList'}
+                <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync AniList'}</span>
+                <span className="sm:hidden">{syncing ? 'Sync...' : 'Sync'}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Add Profile"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-2.5 sm:px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Add Profile
+              <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Add Profile</span>
             </button>
           </div>
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1320px] w-full mx-auto space-y-6">
+        <main className="flex-1 px-3.5 py-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1320px] w-full mx-auto space-y-5 sm:space-y-6">
           {banner && (
             <div
-              className={`px-4 py-3 rounded-xl border text-sm flex items-center justify-between gap-4 ${
+              className={`px-3.5 sm:px-4 py-3 rounded-xl border text-xs sm:text-sm flex items-start sm:items-center justify-between gap-3 ${
                 banner.kind === 'error'
                   ? 'bg-red-50 border-red-200 text-red-900'
                   : 'bg-white border-slate-200 text-slate-800'
               }`}
             >
-              <span>{banner.text}</span>
+              <span className="leading-relaxed">{banner.text}</span>
               <button
                 type="button"
                 onClick={() => setBanner(null)}
                 aria-label="Dismiss notice"
-                className="p-1 text-slate-400 hover:text-slate-700 shrink-0 cursor-pointer"
+                className="p-1.5 -mr-1 text-slate-400 hover:text-slate-700 shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -394,7 +420,7 @@ export default function App() {
           )}
 
           {initialLoading ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-8 space-y-4 animate-pulse">
+            <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-4 animate-pulse">
               <div className="h-5 bg-slate-200 rounded w-1/3" />
               <div className="h-4 bg-slate-100 rounded w-1/2" />
               <div className="h-32 bg-slate-100 rounded w-full" />
@@ -405,47 +431,47 @@ export default function App() {
               onAddProfile={() => setShowAddModal(true)}
             />
           ) : !activeUser ? (
-            <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-8 items-start pt-4">
-              <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-6 lg:gap-8 items-start pt-1 sm:pt-4">
+              <div className="order-2 lg:order-1 space-y-5 sm:space-y-6">
                 <div>
-                  <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
                     Binge-watcher calendar and finale webhook feed for AniList
                   </h1>
-                  <p className="mt-3 text-base text-slate-600 leading-relaxed max-w-xl">
-                    Turn your AniList <span className="font-mono text-sm text-slate-800">CURRENT</span>{' '}
-                    and <span className="font-mono text-sm text-slate-800">PLANNING</span> lists
+                  <p className="mt-2.5 sm:mt-3 text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
+                    Turn your AniList <span className="font-mono text-xs sm:text-sm text-slate-800">CURRENT</span>{' '}
+                    and <span className="font-mono text-xs sm:text-sm text-slate-800">PLANNING</span> lists
                     into a live iCalendar subscription and automatic Discord or ntfy binge alerts.
                   </p>
                 </div>
 
                 <dl className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
-                  <div className="p-5">
+                  <div className="p-4 sm:p-5">
                     <dt className="text-sm font-semibold text-slate-900">
                       01. Shared Per-Show Schedule Cache
                     </dt>
-                    <dd className="mt-1 text-sm text-slate-600">
+                    <dd className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
                       Airing schedules are stored once per AniList media ID in SQLite (TTL{' '}
                       <span className="font-mono tabular-nums">{cacheTtlMinutes}m</span>), so dozens
                       of users watching the same seasonal anime share a single API call.
                     </dd>
                   </div>
-                  <div className="p-5">
+                  <div className="p-4 sm:p-5">
                     <dt className="text-sm font-semibold text-slate-900">
                       02. Standard RFC 5545 iCalendar Endpoint
                     </dt>
-                    <dd className="mt-1 text-sm text-slate-600">
+                    <dd className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
                       Each profile receives a private tokenized URL at{' '}
-                      <span className="font-mono text-xs text-slate-800">
+                      <span className="font-mono text-xs text-slate-800 break-all">
                         /cal/:username.ics?token=...
                       </span>{' '}
                       for Google Calendar, Apple Calendar, and Outlook polling.
                     </dd>
                   </div>
-                  <div className="p-5">
+                  <div className="p-4 sm:p-5">
                     <dt className="text-sm font-semibold text-slate-900">
                       03. Deduplicated Finale Webhooks
                     </dt>
-                    <dd className="mt-1 text-sm text-slate-600">
+                    <dd className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
                       A background cron (<span className="font-mono text-xs">{cronSchedule}</span>)
                       checks cached timestamps and fires a Discord or ntfy alert once{' '}
                       <span className="font-mono text-xs">episode === totalEpisodes</span> on your
@@ -455,12 +481,12 @@ export default function App() {
                 </dl>
               </div>
 
-              <section className="bg-white border border-slate-200 rounded-xl p-6">
+              <section className="order-1 lg:order-2 bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
                 <h2 className="text-lg font-semibold text-slate-900">
                   Connect an AniList Profile
                 </h2>
                 <p className="text-xs text-slate-500 mt-1 mb-5">
-                  No OAuth login required — works with any public AniList username.
+                  No OAuth login required — works with any public AniList username, user ID, or URL.
                 </p>
                 <AddProfileForm
                   onSuccess={handleProfileAdded}
@@ -488,21 +514,51 @@ export default function App() {
             />
           )}
         </main>
+        {/* Mobile Bottom Tab Bar */}
+        <nav
+          aria-label="Primary navigation"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+        >
+          <div className="grid grid-cols-4 h-15">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors cursor-pointer ${
+                    isActive
+                      ? 'text-indigo-700'
+                      : 'text-slate-500 active:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-5 h-5 shrink-0" />
+                  <span className="text-[11px] font-medium leading-none whitespace-nowrap">
+                    {item.mobileLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </div>
 
-      {/* Add Profile Modal */}
+      {/* Add Profile Modal (Bottom Sheet on mobile, centered dialog on sm+) */}
       {showAddModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/40"
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-profile-title"
           onClick={() => setShowAddModal(false)}
         >
           <div
-            className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6"
+            className="w-full sm:max-w-md bg-white border-t sm:border border-slate-200 rounded-t-2xl sm:rounded-xl p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-6 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-4 sm:hidden" />
             <div className="flex items-center justify-between gap-4 mb-4">
               <h2 id="add-profile-title" className="text-base font-semibold text-slate-900">
                 Add AniList Profile
@@ -511,7 +567,7 @@ export default function App() {
                 type="button"
                 onClick={() => setShowAddModal(false)}
                 aria-label="Close dialog"
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+                className="min-h-[40px] min-w-[40px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -523,6 +579,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <PrivacyInfoModal open={showInfoModal} onClose={() => setShowInfoModal(false)} />
     </div>
   );
 }

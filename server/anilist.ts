@@ -3,9 +3,9 @@ import { sanitizeExternalUrl } from './security.ts';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 
-const USER_LISTS_QUERY = `
-  query UserAnimeLists($username: String!) {
-    User(name: $username) {
+const RESOLVE_USER_BY_ID_QUERY = `
+  query ResolveUserById($id: Int!) {
+    User(id: $id) {
       id
       name
       avatar {
@@ -13,7 +13,33 @@ const USER_LISTS_QUERY = `
         large
       }
     }
-    MediaListCollection(userName: $username, type: ANIME, status_in: [CURRENT, PLANNING]) {
+  }
+`;
+
+const RESOLVE_USER_BY_NAME_QUERY = `
+  query ResolveUserByName($name: String!) {
+    User(name: $name) {
+      id
+      name
+      avatar {
+        medium
+        large
+      }
+    }
+  }
+`;
+
+const USER_LISTS_QUERY = `
+  query UserAnimeLists($userId: Int, $username: String) {
+    User(id: $userId, name: $username) {
+      id
+      name
+      avatar {
+        medium
+        large
+      }
+    }
+    MediaListCollection(userId: $userId, userName: $username, type: ANIME, status_in: [CURRENT, PLANNING]) {
       lists {
         status
         entries {
@@ -184,6 +210,9 @@ async function queryAniList<T>(
 
   if (!response.ok || (json.errors && json.errors.length > 0)) {
     const firstErr = json.errors?.[0];
+    if (response.status === 403 || firstErr?.status === 403) {
+      throw new Error("This AniList user's profile or anime list is private.");
+    }
     if (response.status === 404 || firstErr?.status === 404) {
       throw new Error('AniList user not found or their anime list is set to private.');
     }
@@ -274,6 +303,57 @@ const insertSyncRunStmt = db.prepare(`
   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
+export async function resolveAniListUser(identifier: {
+  username?: string;
+  anilistId?: number;
+}): Promise<{ id: number; name: string; avatarUrl: string | null }> {
+  interface SingleUserPayload {
+    User: {
+      id: number;
+      name: string;
+      avatar: { medium: string | null; large: string | null } | null;
+    } | null;
+  }
+
+  if (identifier.anilistId) {
+    try {
+      const byId = await queryAniList<SingleUserPayload>(RESOLVE_USER_BY_ID_QUERY, {
+        id: identifier.anilistId,
+      });
+      if (byId.User) {
+        return {
+          id: byId.User.id,
+          name: byId.User.name,
+          avatarUrl: sanitizeExternalUrl(byId.User.avatar?.large || byId.User.avatar?.medium),
+        };
+      }
+    } catch (err) {
+      // If numeric ID lookup returned 404, fall through to try as a literal username
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.toLowerCase().includes('not found') && !identifier.username) {
+        throw err;
+      }
+    }
+  }
+
+  if (identifier.username) {
+    const byName = await queryAniList<SingleUserPayload>(RESOLVE_USER_BY_NAME_QUERY, {
+      name: identifier.username,
+    });
+    if (byName.User) {
+      return {
+        id: byName.User.id,
+        name: byName.User.name,
+        avatarUrl: sanitizeExternalUrl(byName.User.avatar?.large || byName.User.avatar?.medium),
+      };
+    }
+  }
+
+  throw new Error(
+    `AniList user "${identifier.username ?? identifier.anilistId}" was not found.`
+  );
+}
+
 export async function syncUserFromAniList(
   userId: number,
   options: { forceRefreshShows?: boolean } = {}
@@ -289,9 +369,10 @@ export async function syncUserFromAniList(
   const finishedTtlSeconds = 24 * 60 * 60;
 
   // 1. Fetch user's CURRENT and PLANNING lists (1 lightweight AniList GraphQL call)
-  const payload = await queryAniList<UserListsPayload>(USER_LISTS_QUERY, {
-    username: user.username,
-  });
+  const variables = user.anilist_id
+    ? { userId: user.anilist_id }
+    : { username: user.username };
+  const payload = await queryAniList<UserListsPayload>(USER_LISTS_QUERY, variables);
   apiCalls += 1;
 
   if (!payload.User) {

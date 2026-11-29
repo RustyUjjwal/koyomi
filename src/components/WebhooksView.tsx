@@ -160,15 +160,15 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-5 sm:gap-6 items-start">
         {/* Webhook Destination Form */}
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5 min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
                 Finale Alert Destination
               </h2>
-              <p className="text-sm text-slate-500 mt-1">
+              <p className="text-xs sm:text-sm text-slate-500 mt-1 leading-relaxed">
                 Receive a POST notification the moment a show on {user.username}&apos;s{' '}
                 <span className="font-mono text-xs text-slate-700">PLANNING</span> list airs its
                 final episode (<span className="font-mono text-xs text-slate-700">episode === totalEpisodes</span>).
@@ -177,7 +177,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
           </div>
 
           {user.hasWebhook && (
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-xs font-medium text-slate-500">
                   Active destination · {user.webhookType === 'discord' ? 'Discord Webhook' : 'ntfy Topic'}
@@ -186,12 +186,12 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
                   {user.webhookMaskedUrl}
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   disabled={testing}
                   onClick={handleTest}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   {testing ? 'Sending...' : 'Send Test'}
@@ -200,7 +200,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
                   type="button"
                   disabled={saving}
                   onClick={handleClear}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-700 bg-white border border-slate-300 rounded-lg hover:bg-red-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium text-red-700 bg-white border border-slate-300 rounded-lg hover:bg-red-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Remove
@@ -214,11 +214,11 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
               <label className="block text-xs font-medium text-slate-700 mb-2">
                 Notification Provider
               </label>
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
                   type="button"
                   onClick={() => setWebhookType('discord')}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     webhookType === 'discord'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -229,7 +229,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
                 <button
                   type="button"
                   onClick={() => setWebhookType('ntfy')}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     webhookType === 'ntfy'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -250,6 +250,9 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
               <input
                 id="webhook-url-input"
                 type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={webhookUrl}
                 onChange={(e) => setWebhookUrl(e.target.value)}
                 placeholder={
@@ -257,7 +260,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
                     ? 'https://discord.com/api/webhooks/123456789012345678/...'
                     : 'my-anime-binge-alerts (or https://ntfy.sh/my-anime-binge-alerts)'
                 }
-                className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                className="w-full px-3.5 py-2.5 text-base sm:text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
               />
               <p className="text-xs text-slate-500 mt-1.5">
                 {webhookType === 'discord'
@@ -270,7 +273,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:py-2 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {saving
                   ? 'Validating & Saving...'
@@ -283,7 +286,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
         </section>
 
         {/* Cron Engine Panel */}
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4 min-w-0">
           <div>
             <h3 className="text-base font-semibold text-slate-900">Smart Trigger Cron</h3>
             <p className="text-xs text-slate-500 mt-1">
@@ -293,20 +296,20 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
           </div>
 
           <dl className="divide-y divide-slate-200/80 border-t border-b border-slate-200/80 text-xs">
-            <div className="py-2.5 flex items-center justify-between gap-4">
+            <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
               <dt className="text-slate-500">Schedule</dt>
               <dd className="font-mono text-slate-900 tabular-nums">{cronSchedule}</dd>
             </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
+            <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
               <dt className="text-slate-500">Trigger Rule</dt>
               <dd className="font-mono text-slate-900">PLANNING &amp;&amp; ep === total</dd>
             </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
+            <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
               <dt className="text-slate-500">Deduplication Key</dt>
               <dd className="font-mono text-slate-900">(user_id, media_id, event)</dd>
             </div>
             {lastRunResult && (
-              <div className="py-2.5 flex items-center justify-between gap-4">
+              <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <dt className="text-slate-500">Last Manual Check</dt>
                 <dd className="font-mono text-slate-900 tabular-nums">
                   {formatRelativeTime(lastRunResult.checkedAt)}
@@ -319,7 +322,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
             type="button"
             disabled={runningCron || !user.hasWebhook}
             onClick={handleRunTriggerCheck}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" />
             {runningCron ? 'Checking Cached Schedules...' : 'Run Trigger Check Now'}
@@ -334,7 +337,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
 
       {/* Deduplication Ledger Table */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
               Sent Notifications Ledger
@@ -344,18 +347,18 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
               duplicate alerts across cron cycles
             </p>
           </div>
-          <span className="text-xs font-mono tabular-nums text-slate-500">
+          <span className="text-xs font-mono tabular-nums text-slate-500 shrink-0">
             {notifications.length} {notifications.length === 1 ? 'record' : 'records'}
           </span>
         </div>
 
         {loadingLogs ? (
-          <div className="p-6 space-y-3 animate-pulse">
+          <div className="p-5 sm:p-6 space-y-3 animate-pulse">
             <div className="h-4 bg-slate-200 rounded w-full" />
             <div className="h-4 bg-slate-100 rounded w-5/6" />
           </div>
         ) : notifications.length === 0 ? (
-          <div className="p-10 text-center">
+          <div className="p-8 sm:p-10 text-center">
             <Bell className="w-5 h-5 text-slate-400 mx-auto" />
             <p className="text-sm font-medium text-slate-900 mt-2">
               No finale notifications dispatched yet
@@ -366,57 +369,97 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium text-slate-500">
-                  <th className="py-2.5 px-5">Show</th>
-                  <th className="py-2.5 px-4">Event Type</th>
-                  <th className="py-2.5 px-4 text-right">Finale Ep</th>
-                  <th className="py-2.5 px-4">Channel</th>
-                  <th className="py-2.5 px-4">Outcome</th>
-                  <th className="py-2.5 px-5 text-right">Timestamp</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {notifications.map((row) => (
-                  <tr
-                    key={`${row.userId}-${row.mediaId}-${row.eventType}`}
-                    className="hover:bg-slate-50/70"
-                  >
-                    <td className="py-3 px-5 font-medium text-slate-900 max-w-xs truncate">
+          <>
+            {/* Mobile Stacked Ledger Cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {notifications.map((row) => (
+                <div
+                  key={`${row.userId}-${row.mediaId}-${row.eventType}-m`}
+                  className="p-4 space-y-1.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-sm font-medium text-slate-900 leading-snug">
                       {row.showTitle}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-600">
-                      {row.eventType}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-700">
-                      {row.episode}/{row.totalEpisodes}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-700 capitalize">
-                      {row.webhookType}
-                    </td>
-                    <td className="py-3 px-4 text-xs">
-                      <span
-                        className={
-                          row.deliveryStatus === 'sent'
-                            ? 'font-medium text-emerald-700'
-                            : 'font-medium text-red-700'
-                        }
-                      >
-                        {row.deliveryStatus === 'sent'
-                          ? `Delivered (HTTP ${row.httpStatus ?? 200})`
-                          : row.errorMessage || `Failed (HTTP ${row.httpStatus ?? 'ERR'})`}
-                      </span>
-                    </td>
-                    <td className="py-3 px-5 text-right font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
-                      {formatLocalDateTime(row.sentAt)}
-                    </td>
+                    </div>
+                    <span className="font-mono tabular-nums text-xs text-slate-700 shrink-0">
+                      Ep {row.episode}/{row.totalEpisodes}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                    <span className="capitalize text-slate-700">{row.webhookType}</span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={
+                        row.deliveryStatus === 'sent'
+                          ? 'font-medium text-emerald-700'
+                          : 'font-medium text-red-700'
+                      }
+                    >
+                      {row.deliveryStatus === 'sent'
+                        ? `Delivered (HTTP ${row.httpStatus ?? 200})`
+                        : row.errorMessage || `Failed (HTTP ${row.httpStatus ?? 'ERR'})`}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                    {formatLocalDateTime(row.sentAt)}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Ledger Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium text-slate-500">
+                    <th className="py-2.5 px-5">Show</th>
+                    <th className="py-2.5 px-4">Event Type</th>
+                    <th className="py-2.5 px-4 text-right">Finale Ep</th>
+                    <th className="py-2.5 px-4">Channel</th>
+                    <th className="py-2.5 px-4">Outcome</th>
+                    <th className="py-2.5 px-5 text-right">Timestamp</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {notifications.map((row) => (
+                    <tr
+                      key={`${row.userId}-${row.mediaId}-${row.eventType}`}
+                      className="hover:bg-slate-50/70"
+                    >
+                      <td className="py-3 px-5 font-medium text-slate-900 max-w-xs truncate">
+                        {row.showTitle}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-slate-600">
+                        {row.eventType}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-700">
+                        {row.episode}/{row.totalEpisodes}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-700 capitalize">
+                        {row.webhookType}
+                      </td>
+                      <td className="py-3 px-4 text-xs">
+                        <span
+                          className={
+                            row.deliveryStatus === 'sent'
+                              ? 'font-medium text-emerald-700'
+                              : 'font-medium text-red-700'
+                          }
+                        >
+                          {row.deliveryStatus === 'sent'
+                            ? `Delivered (HTTP ${row.httpStatus ?? 200})`
+                            : row.errorMessage || `Failed (HTTP ${row.httpStatus ?? 'ERR'})`}
+                        </span>
+                      </td>
+                      <td className="py-3 px-5 text-right font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
+                        {formatLocalDateTime(row.sentAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>

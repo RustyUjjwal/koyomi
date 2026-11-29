@@ -8,13 +8,68 @@ import type {
   WebhookType,
 } from '../types.ts';
 
+const WORKSPACE_STORAGE_KEY = 'koyomi_workspace_key';
+const WORKSPACE_KEY_REGEX = /^[a-f0-9]{64}$/;
+let memoryWorkspaceKey: string | null = null;
+
+function generateHexKey(): string {
+  const bytes = new Uint8Array(32);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function getOrCreateWorkspaceKey(): string {
+  if (memoryWorkspaceKey && WORKSPACE_KEY_REGEX.test(memoryWorkspaceKey)) {
+    return memoryWorkspaceKey;
+  }
+
+  try {
+    const stored = window.localStorage.getItem(WORKSPACE_STORAGE_KEY)?.trim().toLowerCase();
+    if (stored && WORKSPACE_KEY_REGEX.test(stored)) {
+      memoryWorkspaceKey = stored;
+      return stored;
+    }
+  } catch {
+    // localStorage may be restricted in strict sandboxed frames
+  }
+
+  try {
+    const sessionStored = window.sessionStorage.getItem(WORKSPACE_STORAGE_KEY)?.trim().toLowerCase();
+    if (sessionStored && WORKSPACE_KEY_REGEX.test(sessionStored)) {
+      memoryWorkspaceKey = sessionStored;
+      return sessionStored;
+    }
+  } catch {
+    // sessionStorage may be restricted in strict sandboxed frames
+  }
+
+  const fresh = generateHexKey();
+  memoryWorkspaceKey = fresh;
+
+  try {
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, fresh);
+  } catch {
+    // Ignore storage quota / restriction errors; in-memory key still works for session
+  }
+
+  try {
+    window.sessionStorage.setItem(WORKSPACE_STORAGE_KEY, fresh);
+  } catch {
+    // Ignore storage quota / restriction errors
+  }
+
+  return fresh;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const workspaceKey = getOrCreateWorkspaceKey();
   const res = await fetch(url, {
     credentials: 'same-origin',
     ...init,
     headers: {
       'Content-Type': 'application/json',
       'X-Requested-With': 'Koyomi',
+      'X-Koyomi-Workspace': workspaceKey,
       ...(init?.headers || {}),
     },
   });

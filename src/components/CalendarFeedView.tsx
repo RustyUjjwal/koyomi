@@ -101,20 +101,20 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
       )}
 
       {/* Subscription URL Panel */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
               iCalendar Subscription Feed (.ics)
             </h2>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
               Subscribe once in Google Calendar, Apple Calendar, or Outlook. Calendar clients
               poll this endpoint automatically every few hours.
             </p>
           </div>
-          <div className="text-right shrink-0">
+          <div className="flex sm:block items-baseline justify-between pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 sm:text-right shrink-0">
             <div className="text-xs text-slate-500">Published events</div>
-            <div className="text-lg font-semibold text-slate-900 font-mono tabular-nums">
+            <div className="text-base sm:text-lg font-semibold text-slate-900 font-mono tabular-nums">
               {loading ? '—' : preview?.eventCount ?? 0}
             </div>
           </div>
@@ -127,13 +127,13 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
             value={feedUrl}
             aria-label="iCalendar feed URL"
             onFocus={(e) => e.currentTarget.select()}
-            className="flex-1 px-3.5 py-2.5 text-xs font-mono text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+            className="flex-1 min-w-0 px-3.5 py-2.5 text-sm sm:text-xs font-mono text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
           />
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               {copied ? 'Copied URL' : 'Copy Feed URL'}
@@ -141,7 +141,7 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
             <a
               href={feedUrl}
               download={`${user.username}.ics`}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Download .ics
@@ -150,7 +150,7 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
               type="button"
               disabled={rotating}
               onClick={handleRotateToken}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${rotating ? 'animate-spin' : ''}`} />
               Rotate Token
@@ -211,11 +211,11 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
       </section>
 
       {/* Setup Guide + Live RFC 5545 Output */}
-      <div className="grid grid-cols-1 xl:grid-cols-[380px_1fr] gap-6 items-start">
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-[380px_1fr] gap-5 sm:gap-6 items-start">
+        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4 min-w-0">
           <div>
             <h3 className="text-base font-semibold text-slate-900">Calendar Setup</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5 break-all">
               Endpoint: <span className="font-mono">GET /cal/:username.ics?token=...</span>
             </p>
           </div>
@@ -232,7 +232,7 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
                 key={key}
                 type="button"
                 onClick={() => setClientTab(key)}
-                className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`flex-1 px-3 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   clientTab === key
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -273,7 +273,7 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
               </ol>
               <a
                 href={webcalUrl}
-                className="inline-flex items-center justify-center w-full px-4 py-2 text-xs font-medium text-indigo-700 bg-indigo-50/70 border border-indigo-200 rounded-lg hover:bg-indigo-100/70 transition-colors whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center w-full px-4 py-2.5 sm:py-2 text-xs font-medium text-indigo-700 bg-indigo-50/70 border border-indigo-200 rounded-lg hover:bg-indigo-100/70 transition-colors whitespace-nowrap"
               >
                 Open via webcal:// protocol
               </a>
@@ -291,8 +291,8 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
           )}
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden min-w-0">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-slate-900">RFC 5545 Feed Output</h3>
               <p className="text-xs text-slate-500">
@@ -303,7 +303,7 @@ export function CalendarFeedView({ user, onUserUpdated }: CalendarFeedViewProps)
               text/calendar; charset=utf-8
             </span>
           </div>
-          <div className="p-4 bg-slate-950 text-slate-200 overflow-x-auto max-h-[420px] overflow-y-auto">
+          <div className="p-3.5 sm:p-4 bg-slate-950 text-slate-200 overflow-x-auto max-h-[360px] sm:max-h-[420px] overflow-y-auto">
             {loading ? (
               <div className="text-xs font-mono text-slate-400">Building iCalendar feed...</div>
             ) : (

@@ -25,6 +25,47 @@ export function validateAniListUsername(raw: unknown): string {
   return trimmed;
 }
 
+export function parseAniListIdentifier(raw: unknown): {
+  username?: string;
+  anilistId?: number;
+} {
+  if (typeof raw !== 'string') {
+    throw new Error('Enter an AniList username, numeric user ID, or profile URL.');
+  }
+
+  let candidate = raw.trim();
+  if (!candidate) {
+    throw new Error('Enter an AniList username, numeric user ID, or profile URL.');
+  }
+
+  // Extract username or numeric ID from pasted profile URLs (e.g., https://anilist.co/user/GrimJow22/animelist)
+  if (/anilist\.co\/user\//i.test(candidate)) {
+    try {
+      const normalizedUrl = /^https?:\/\//i.test(candidate)
+        ? candidate
+        : `https://${candidate}`;
+      const parsed = new URL(normalizedUrl);
+      const match = parsed.pathname.match(/^\/user\/([^/]+)/i);
+      if (match?.[1]) {
+        candidate = decodeURIComponent(match[1]).trim();
+      }
+    } catch {
+      // Fall through to standard validation below
+    }
+  }
+
+  candidate = candidate.replace(/^@+/, '').trim();
+
+  if (/^\d{1,12}$/.test(candidate)) {
+    const id = Number.parseInt(candidate, 10);
+    if (Number.isSafeInteger(id) && id > 0) {
+      return { anilistId: id, username: candidate };
+    }
+  }
+
+  return { username: validateAniListUsername(candidate) };
+}
+
 export function generateCalendarToken(): string {
   return crypto.randomBytes(24).toString('hex');
 }
@@ -233,6 +274,7 @@ export function parsePositiveInt(raw: unknown, label: string): number {
 }
 
 export const WORKSPACE_COOKIE_NAME = 'koyomi_ws';
+export const WORKSPACE_HEADER_NAME = 'x-koyomi-workspace';
 const WORKSPACE_SECRET_REGEX = /^[a-f0-9]{64}$/;
 
 export function generateWorkspaceSecret(): string {
@@ -258,15 +300,21 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
   return out;
 }
 
-export function resolveOrCreateWorkspaceHash(
-  cookieHeader: string | undefined,
-  isHttps: boolean,
-  setCookieHeader: (value: string) => void
-): string {
-  const cookies = parseCookies(cookieHeader);
-  const existing = cookies[WORKSPACE_COOKIE_NAME];
-  if (existing && WORKSPACE_SECRET_REGEX.test(existing)) {
-    return hashWorkspaceSecret(existing);
+export function resolveOrCreateWorkspaceHash(params: {
+  headerSecret: string | undefined;
+  cookieHeader: string | undefined;
+  isHttps: boolean;
+  setCookieHeader: (value: string) => void;
+}): string {
+  const trimmedHeader = params.headerSecret?.trim().toLowerCase();
+  if (trimmedHeader && WORKSPACE_SECRET_REGEX.test(trimmedHeader)) {
+    return hashWorkspaceSecret(trimmedHeader);
+  }
+
+  const cookies = parseCookies(params.cookieHeader);
+  const existingCookie = cookies[WORKSPACE_COOKIE_NAME]?.trim().toLowerCase();
+  if (existingCookie && WORKSPACE_SECRET_REGEX.test(existingCookie)) {
+    return hashWorkspaceSecret(existingCookie);
   }
 
   const secret = generateWorkspaceSecret();
@@ -275,9 +323,9 @@ export function resolveOrCreateWorkspaceHash(
     'Path=/',
     'Max-Age=31536000',
     'HttpOnly',
-    ...(isHttps ? ['Secure', 'SameSite=None', 'Partitioned'] : []),
+    ...(params.isHttps ? ['Secure', 'SameSite=None', 'Partitioned'] : []),
   ];
-  setCookieHeader(attributes.join('; '));
+  params.setCookieHeader(attributes.join('; '));
   return hashWorkspaceSecret(secret);
 }
 
