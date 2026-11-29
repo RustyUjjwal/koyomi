@@ -5,6 +5,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # Cron expressions are not sensitive; the schedule is hardcoded in netlify/functions/cron.ts
+  SECRETS_SCAN_OMIT_KEYS = "CRON_SCHEDULE"
 
 [functions]
   node_bundler = "esbuild"
