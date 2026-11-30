@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Database,
   ExternalLink,
+  Github,
   Info,
   Menu,
   Moon,
@@ -240,7 +241,7 @@ export default function App() {
         })}
       </nav>
 
-      <div className="mt-auto border-t border-slate-200 p-3 space-y-2">
+      <div className="mt-auto p-3 space-y-2">
         <div className="px-2 flex items-center justify-between">
           <span className="text-xs font-medium text-slate-500">Tracked Profiles</span>
           <button
@@ -262,7 +263,7 @@ export default function App() {
           </p>
         ) : (
           <>
-            <div className="space-y-1 max-h-56 overflow-y-auto">
+            <div className="space-y-1 max-h-56 overflow-y-auto pb-1">
               {users.map((u) => {
                 const selected = activeUser?.id === u.id;
                 return (
@@ -314,19 +315,22 @@ export default function App() {
                 );
               })}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setShowInfoModal(true);
-                setMobileMenuOpen(false);
-              }}
-              className="w-full px-2 pt-1 flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-indigo-700 transition-colors cursor-pointer"
-            >
-              <Info className="w-3.5 h-3.5 shrink-0" />
-              <span>Private to this browser · How data works</span>
-            </button>
           </>
         )}
+      </div>
+
+      <div className="h-14 shrink-0 border-t border-slate-200 px-5 flex items-center">
+        <button
+          type="button"
+          onClick={() => {
+            setShowInfoModal(true);
+            setMobileMenuOpen(false);
+          }}
+          className="flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-indigo-700 transition-colors cursor-pointer"
+        >
+          <Info className="w-3.5 h-3.5 shrink-0" />
+          <span>Private to this browser · How data works</span>
+        </button>
       </div>
     </div>
   );
@@ -548,23 +552,21 @@ export default function App() {
           )}
         </main>
 
-        <footer className="border-t border-slate-200 bg-slate-50 py-8 px-6 mb-16 lg:mb-0">
-          <div className="max-w-[1320px] mx-auto flex flex-col items-center justify-between gap-6 text-xs font-mono text-slate-400 text-center">
-            <div className="flex flex-col items-center gap-4">
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3">
-                <ShieldCheck className="w-5 h-5 text-slate-400 shrink-0 mb-1 sm:mb-0" />
-                <span className="leading-relaxed">
-                  Koyomi © 2026. Profiles stay private to this browser.
-                </span>
-              </div>
-              <div className="flex flex-col sm:flex-row justify-center items-center gap-1.5 sm:gap-4 text-center">
-                <span className="leading-relaxed px-4 sm:px-0">UNOFFICIAL ANILIST CALENDAR &amp; WEBHOOK FEED</span>
-                <span className="hidden sm:inline opacity-50">●</span>
-                <span className="leading-relaxed px-4 sm:px-0">POWERED BY ANILIST GRAPHQL</span>
-              </div>
-            </div>
-
-            <div className="flex flex-row items-center justify-center gap-6 mt-2">
+        <footer className="mt-auto border-t border-slate-200 bg-white min-h-14 px-4 sm:px-6 py-3 lg:py-0 mb-15 lg:mb-0 flex items-center">
+          <div className="w-full max-w-[1320px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 text-xs font-mono text-slate-400 text-center sm:text-left">
+            <span className="flex items-center gap-2 leading-relaxed">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              Koyomi © 2026 · Unofficial AniList calendar &amp; webhook feed
+            </span>
+            <div className="flex items-center gap-5 shrink-0">
+              <a
+                href="https://github.com/RustyUjjwal/koyomi"
+                target="_blank"
+                rel="noreferrer"
+                className="text-slate-500 hover:text-slate-700 transition-colors flex items-center gap-1.5"
+              >
+                <Github className="w-3.5 h-3.5" /> GitHub
+              </a>
               <a
                 href="https://anilist.co"
                 target="_blank"
