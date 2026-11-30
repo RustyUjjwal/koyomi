@@ -554,9 +554,9 @@ export default function App() {
 
         <footer className="mt-auto border-t border-slate-200 bg-white min-h-14 px-4 sm:px-6 py-3 lg:py-0 mb-15 lg:mb-0 flex items-center">
           <div className="w-full max-w-[1320px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 text-xs font-mono text-slate-400 text-center sm:text-left">
-            <span className="flex items-center gap-2 leading-relaxed">
+            <span className="flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2 leading-relaxed">
               <ShieldCheck className="w-4 h-4 shrink-0" />
-              Koyomi © 2026 · Unofficial AniList calendar &amp; webhook feed
+              <span>Koyomi © 2026 · Unofficial AniList calendar &amp; webhook feed</span>
             </span>
             <div className="flex items-center gap-5 shrink-0">
               <a
@@ -565,7 +565,7 @@ export default function App() {
                 rel="noreferrer"
                 className="text-slate-500 hover:text-slate-700 transition-colors flex items-center gap-1.5"
               >
-                <Github className="w-3.5 h-3.5" /> GitHub
+                <Github className="w-3.5 h-3.5" /> GitHub <ExternalLink className="w-3.5 h-3.5" />
               </a>
               <a
                 href="https://anilist.co"
