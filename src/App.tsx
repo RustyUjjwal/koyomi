@@ -4,10 +4,14 @@ import {
   Calendar,
   CalendarClock,
   Database,
+  ExternalLink,
   Info,
   Menu,
+  Moon,
   Plus,
   RefreshCw,
+  ShieldCheck,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react';
@@ -47,6 +51,26 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cacheRefreshSignal, setCacheRefreshSignal] = useState(0);
   const [banner, setBanner] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('koyomi-theme');
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch {
+      /* storage unavailable */
+    }
+    return 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem('koyomi-theme', theme);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   const activeUser = users.find((u) => u.id === activeUserId) || users[0] || null;
 
@@ -364,6 +388,15 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:text-slate-900 hover:bg-slate-50 transition-colors shrink-0 cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowInfoModal(true)}
               aria-label="Data and privacy info"
               title="How your data is stored"
@@ -514,6 +547,35 @@ export default function App() {
             />
           )}
         </main>
+
+        <footer className="border-t border-slate-200 bg-slate-50 py-8 px-6 mb-16 lg:mb-0">
+          <div className="max-w-[1320px] mx-auto flex flex-col items-center justify-between gap-6 text-xs font-mono text-slate-400 text-center">
+            <div className="flex flex-col items-center gap-4">
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3">
+                <ShieldCheck className="w-5 h-5 text-slate-400 shrink-0 mb-1 sm:mb-0" />
+                <span className="leading-relaxed">
+                  Koyomi © 2026. Profiles stay private to this browser.
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row justify-center items-center gap-1.5 sm:gap-4 text-center">
+                <span className="leading-relaxed px-4 sm:px-0">UNOFFICIAL ANILIST CALENDAR &amp; WEBHOOK FEED</span>
+                <span className="hidden sm:inline opacity-50">●</span>
+                <span className="leading-relaxed px-4 sm:px-0">POWERED BY ANILIST GRAPHQL</span>
+              </div>
+            </div>
+
+            <div className="flex flex-row items-center justify-center gap-6 mt-2">
+              <a
+                href="https://anilist.co"
+                target="_blank"
+                rel="noreferrer"
+                className="text-slate-500 hover:text-slate-700 transition-colors flex items-center gap-1.5"
+              >
+                AniList.co <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </footer>
         {/* Mobile Bottom Tab Bar */}
         <nav
           aria-label="Primary navigation"

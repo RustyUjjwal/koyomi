@@ -6,6 +6,8 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -14,6 +16,45 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    color: #c9d1d9;
+    background-color: #0d1117;
+  }
+
+  /* GitHub Dark palette: remaps Tailwind's slate/indigo/red/emerald/amber
+     scales so every existing utility class themes without per-class edits. */
+  .dark {
+    --color-slate-50: #0d1117;
+    --color-slate-100: #21262d;
+    --color-slate-200: #30363d;
+    --color-slate-300: #484f58;
+    --color-slate-400: #6e7681;
+    --color-slate-500: #8b949e;
+    --color-slate-600: #9da7b3;
+    --color-slate-700: #c9d1d9;
+    --color-slate-800: #e6edf3;
+    --color-slate-900: #f0f6fc;
+    --color-slate-950: #010409;
+
+    --color-indigo-50: #121d2f;
+    --color-indigo-100: #1a2b47;
+    --color-indigo-200: #2b4a7a;
+
+    --color-red-50: #3a1519;
+    --color-red-200: #6e2a31;
+    --color-red-700: #ff7b72;
+    --color-red-800: #ff7b72;
+    --color-red-900: #ffa198;
+
+    --color-emerald-50: #10261a;
+    --color-emerald-200: #1f5a36;
+    --color-emerald-700: #56d364;
+    --color-emerald-900: #7ee787;
+
+    --color-amber-700: #e3b341;
   }
 
   body {
@@ -45,4 +86,27 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Dark-mode exceptions: classes whose light-mode meaning can't be expressed
+   by remapping the colour scale alone. */
+.dark .bg-white {
+  background-color: #161b22;
+}
+.dark .bg-white\/95 {
+  background-color: rgb(22 27 34 / 0.95);
+}
+.dark .bg-slate-900 {
+  background-color: #30363d;
+}
+.dark .hover\:bg-slate-800:hover {
+  background-color: #3d444d;
+}
+.dark .text-indigo-700,
+.dark .hover\:text-indigo-700:hover,
+.dark .hover\:text-indigo-800:hover {
+  color: #79b8ff;
+}
+.dark .text-slate-200 {
+  color: #e6edf3;
 }
