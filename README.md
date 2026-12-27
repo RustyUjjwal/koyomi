@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./public/favicon.svg" alt="Koyomi logo" width="64" height="64" />
+  <img src="./public/favicon.svg" alt="Koyomi logo" width="128" height="128" />
 </p>
 
 <h1 align="center">Koyomi</h1>
