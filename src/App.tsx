@@ -697,7 +697,15 @@ export default function App() {
                 rel="noreferrer"
                 className="min-h-[36px] sm:min-h-0 hover:text-ink transition-colors inline-flex items-center gap-1"
               >
-                Source <ExternalLink className="w-3 h-3" />
+                GitHub <ExternalLink className="w-3 h-3" />
+              </a>
+              <a
+                href="https://github.com/RustyUjjwal/koyomi/blob/main/LICENSE"
+                target="_blank"
+                rel="noreferrer"
+                className="min-h-[36px] sm:min-h-0 hover:text-ink transition-colors inline-flex items-center gap-1"
+              >
+                MIT License <ExternalLink className="w-3 h-3" />
               </a>
               <a
                 href="https://anilist.co"
