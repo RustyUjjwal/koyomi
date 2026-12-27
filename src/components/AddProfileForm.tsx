@@ -12,7 +12,7 @@ interface AddProfileFormProps {
 export function AddProfileForm({
   onSuccess,
   onCancel,
-  submitLabel = 'Sync AniList Profile',
+  submitLabel = 'Sync profile',
 }: AddProfileFormProps) {
   const [username, setUsername] = useState('');
   const [enableWebhook, setEnableWebhook] = useState(false);
@@ -48,7 +48,7 @@ export function AddProfileForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {error && (
-        <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">
+        <div className="px-3.5 py-2.5 bg-danger-soft border border-danger/30 rounded-[5px] text-xs text-danger">
           {error}
         </div>
       )}
@@ -56,9 +56,9 @@ export function AddProfileForm({
       <div>
         <label
           htmlFor="anilist-username"
-          className="block text-xs font-medium text-slate-700 mb-1.5"
+          className="block text-xs font-medium text-ink-muted mb-1.5"
         >
-          AniList Username, User ID, or Profile URL
+          AniList username, ID, or profile URL
         </label>
         <input
           id="anilist-username"
@@ -68,52 +68,50 @@ export function AddProfileForm({
           spellCheck={false}
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="e.g. Josh, 5429396, or https://anilist.co/user/..."
-          className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+          placeholder="e.g. Josh, 5429396, or anilist.co/user/..."
+          className="w-full min-h-[44px] px-3.5 py-2.5 text-base md:text-sm bg-canvas border border-rule rounded-[5px] text-ink placeholder:text-ink-faint focus:outline-none focus:border-accent"
         />
-        <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-          Pulls live <span className="font-mono">CURRENT</span> and{' '}
-          <span className="font-mono">PLANNING</span> anime lists directly from AniList&apos;s
-          public GraphQL API.
+        <p className="text-xs text-ink-faint mt-1.5 leading-relaxed">
+          Reads your public Watching and Planning lists directly from AniList.
         </p>
       </div>
 
       <div className="pt-1">
-        <label className="flex items-center gap-2.5 min-h-[40px] text-xs font-medium text-slate-700 cursor-pointer">
+        <label className="flex items-center gap-3 min-h-[44px] text-xs sm:text-sm md:text-xs font-medium text-ink-muted cursor-pointer">
           <input
             type="checkbox"
             checked={enableWebhook}
             onChange={(e) => setEnableWebhook(e.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 text-indigo-700 focus:ring-indigo-600 shrink-0"
+            className="h-5 w-5 md:h-4 md:w-4 rounded-[3px] border-rule accent-accent shrink-0"
           />
-          Configure Discord webhook or ntfy topic now (optional)
+          Add a Discord webhook or ntfy topic now (optional)
         </label>
       </div>
 
       {enableWebhook && (
-        <div className="p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+        <div className="pt-3 border-t border-rule-subtle space-y-3">
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-sunken rounded-[5px]">
             <button
               type="button"
               onClick={() => setWebhookType('discord')}
-              className={`px-3 py-2 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[40px] lg:min-h-0 px-3 py-1.5 text-xs font-medium rounded-[4px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 webhookType === 'discord'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-surface text-ink'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
-              Discord Webhook
+              Discord
             </button>
             <button
               type="button"
               onClick={() => setWebhookType('ntfy')}
-              className={`px-3 py-2 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[40px] lg:min-h-0 px-3 py-1.5 text-xs font-medium rounded-[4px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 webhookType === 'ntfy'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-surface text-ink'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
-              ntfy Topic
+              ntfy.sh
             </button>
           </div>
           <input
@@ -126,9 +124,9 @@ export function AddProfileForm({
             placeholder={
               webhookType === 'discord'
                 ? 'https://discord.com/api/webhooks/...'
-                : 'my-anime-binge-topic'
+                : 'my-anime-alerts'
             }
-            className="w-full px-3 py-2.5 sm:py-2 text-base sm:text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+            className="w-full min-h-[44px] px-3.5 py-2 text-base md:text-xs font-mono bg-canvas border border-rule rounded-[5px] text-ink placeholder:text-ink-faint focus:outline-none focus:border-accent"
           />
         </div>
       )}
@@ -139,7 +137,7 @@ export function AddProfileForm({
             type="button"
             onClick={onCancel}
             disabled={submitting}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] lg:min-h-[38px] px-4 py-2 text-xs font-medium text-ink bg-surface border border-rule rounded-[5px] hover:bg-sunken transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Cancel
           </button>
@@ -147,7 +145,7 @@ export function AddProfileForm({
         <button
           type="submit"
           disabled={submitting}
-          className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="w-full sm:w-auto min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium bg-cta text-cta-fg rounded-[5px] hover:bg-cta-hover disabled:opacity-55 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
           {submitting ? 'Syncing from AniList...' : submitLabel}

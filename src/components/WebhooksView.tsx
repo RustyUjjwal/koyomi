@@ -42,7 +42,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
     } catch (err) {
       setFeedback({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Failed to load notification log.',
+        text: err instanceof Error ? err.message : 'Failed to load alert history.',
       });
     } finally {
       setLoadingLogs(false);
@@ -95,11 +95,11 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
       const { user: updated } = await api.updateSettings(user.id, { clearWebhook: true });
       onUserUpdated(updated);
       setWebhookUrl('');
-      setFeedback({ kind: 'success', text: 'Webhook configuration removed.' });
+      setFeedback({ kind: 'success', text: 'Webhook destination removed.' });
     } catch (err) {
       setFeedback({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Could not clear webhook.',
+        text: err instanceof Error ? err.message : 'Could not remove webhook.',
       });
     } finally {
       setSaving(false);
@@ -113,7 +113,7 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
       const res = await api.sendTestWebhook(user.id);
       setFeedback({
         kind: 'success',
-        text: `Test notification delivered successfully (HTTP ${res.status ?? 200}).`,
+        text: `Test notification delivered (HTTP ${res.status ?? 200}).`,
       });
     } catch (err) {
       setFeedback({
@@ -134,12 +134,12 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
       await loadNotifications();
       setFeedback({
         kind: 'success',
-        text: `Checked ${result.evaluatedCount} completed Planning shows · ${result.sentCount} sent · ${result.skippedDuplicates} duplicates prevented${result.failedCount ? ` · ${result.failedCount} failed` : ''}.`,
+        text: `Checked ${result.evaluatedCount} completed shows · ${result.sentCount} sent · ${result.skippedDuplicates} already notified${result.failedCount ? ` · ${result.failedCount} failed` : ''}.`,
       });
     } catch (err) {
       setFeedback({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Trigger check failed.',
+        text: err instanceof Error ? err.message : 'Alert check failed.',
       });
     } finally {
       setRunningCron(false);
@@ -147,42 +147,39 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {feedback && (
         <div
-          className={`p-4 rounded-xl border text-sm ${
+          className={`px-4 py-3 rounded-[5px] border text-sm ${
             feedback.kind === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-red-50 border-red-200 text-red-900'
+              ? 'bg-positive-soft border-positive/30 text-positive'
+              : 'bg-danger-soft border-danger/30 text-danger'
           }`}
         >
           {feedback.text}
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-5 sm:gap-6 items-start">
-        {/* Webhook Destination Form */}
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5 min-w-0">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Finale Alert Destination
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-500 mt-1 leading-relaxed">
-                Receive a POST notification the moment a show on {user.username}&apos;s{' '}
-                <span className="font-mono text-xs text-slate-700">PLANNING</span> list airs its
-                final episode (<span className="font-mono text-xs text-slate-700">episode === totalEpisodes</span>).
-              </p>
-            </div>
+      <div className="grid grid-cols-1 md:grid-cols-[1.2fr_0.85fr] xl:grid-cols-[1fr_320px] gap-8 md:gap-9 xl:gap-12 items-start">
+        {/* Destination Form */}
+        <section className="space-y-5 min-w-0">
+          <div>
+            <h1 className="text-2xl font-display font-medium tracking-tight text-ink">
+              Finale alerts
+            </h1>
+            <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed max-w-xl">
+              Send a message to Discord or ntfy once a show on {user.username}&apos;s Planning list
+              airs its final episode.
+            </p>
           </div>
 
           {user.hasWebhook && (
-            <div className="p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="py-4 border-t border-b border-rule flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-500">
-                  Active destination · {user.webhookType === 'discord' ? 'Discord Webhook' : 'ntfy Topic'}
+                <div className="text-xs text-ink-faint">
+                  Active · {user.webhookType === 'discord' ? 'Discord webhook' : 'ntfy topic'}
                 </div>
-                <div className="text-xs font-mono text-slate-800 truncate mt-1">
+                <div className="text-xs font-mono text-ink truncate mt-1">
                   {user.webhookMaskedUrl}
                 </div>
               </div>
@@ -191,16 +188,16 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
                   type="button"
                   disabled={testing}
                   onClick={handleTest}
-                  className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[44px] lg:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-ink bg-surface border border-rule rounded-[5px] hover:bg-sunken disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  {testing ? 'Sending...' : 'Send Test'}
+                  {testing ? 'Sending...' : 'Send test'}
                 </button>
                 <button
                   type="button"
                   disabled={saving}
                   onClick={handleClear}
-                  className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium text-red-700 bg-white border border-slate-300 rounded-lg hover:bg-red-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[44px] lg:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-danger bg-surface border border-rule rounded-[5px] hover:bg-danger-soft disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Remove
@@ -209,33 +206,31 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
             </div>
           )}
 
-          <form onSubmit={handleSave} className="space-y-4">
+          <form onSubmit={handleSave} className="space-y-4 max-w-xl">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-2">
-                Notification Provider
-              </label>
-              <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <span className="block text-xs font-medium text-ink-muted mb-2">Provider</span>
+              <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-sunken rounded-[5px]">
                 <button
                   type="button"
                   onClick={() => setWebhookType('discord')}
-                  className={`px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[40px] lg:min-h-0 px-3.5 py-1.5 text-xs font-medium rounded-[4px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     webhookType === 'discord'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-surface text-ink'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
-                  Discord Webhook
+                  Discord
                 </button>
                 <button
                   type="button"
                   onClick={() => setWebhookType('ntfy')}
-                  className={`px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[40px] lg:min-h-0 px-3.5 py-1.5 text-xs font-medium rounded-[4px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     webhookType === 'ntfy'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-surface text-ink'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
-                  ntfy.sh Topic
+                  ntfy.sh
                 </button>
               </div>
             </div>
@@ -243,9 +238,9 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
             <div>
               <label
                 htmlFor="webhook-url-input"
-                className="block text-xs font-medium text-slate-700 mb-1.5"
+                className="block text-xs font-medium text-ink-muted mb-1.5"
               >
-                {webhookType === 'discord' ? 'Discord Webhook URL' : 'ntfy Topic Name or URL'}
+                {webhookType === 'discord' ? 'Discord webhook URL' : 'ntfy topic name or URL'}
               </label>
               <input
                 id="webhook-url-input"
@@ -257,61 +252,58 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
                 onChange={(e) => setWebhookUrl(e.target.value)}
                 placeholder={
                   webhookType === 'discord'
-                    ? 'https://discord.com/api/webhooks/123456789012345678/...'
-                    : 'my-anime-binge-alerts (or https://ntfy.sh/my-anime-binge-alerts)'
+                    ? 'https://discord.com/api/webhooks/...'
+                    : 'my-anime-alerts'
                 }
-                className="w-full px-3.5 py-2.5 text-base sm:text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base md:text-sm font-mono bg-surface border border-rule rounded-[5px] text-ink placeholder:text-ink-faint focus:outline-none focus:border-accent"
               />
-              <p className="text-xs text-slate-500 mt-1.5">
+              <p className="text-xs text-ink-faint mt-1.5 leading-relaxed">
                 {webhookType === 'discord'
-                  ? 'Only official HTTPS Discord webhook URLs are accepted. Tokens are masked after saving.'
-                  : 'Delivered over HTTPS to ntfy.sh. Pick a unique hard-to-guess topic name.'}
+                  ? 'Only HTTPS Discord webhook URLs are accepted. Tokens are masked after saving.'
+                  : 'Delivered over HTTPS via ntfy.sh. Choose a unique, hard-to-guess topic name.'}
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:py-2 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {saving
-                  ? 'Validating & Saving...'
-                  : user.hasWebhook
-                    ? 'Update Destination'
-                    : 'Save Destination'}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full sm:w-auto min-h-[44px] lg:min-h-[38px] px-4 py-2 text-xs font-medium bg-cta text-cta-fg rounded-[5px] hover:bg-cta-hover disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {saving
+                ? 'Saving...'
+                : user.hasWebhook
+                  ? 'Update destination'
+                  : 'Save destination'}
+            </button>
           </form>
         </section>
 
-        {/* Cron Engine Panel */}
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4 min-w-0">
+        {/* Check Schedule Rail */}
+        <aside className="md:border-l md:border-rule md:pl-7 xl:pl-8 space-y-4 min-w-0">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">Smart Trigger Cron</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Background scheduler checks cached airing timestamps and deduplicates every alert in{' '}
-              <span className="font-mono">sent_notifications</span>.
+            <h2 className="text-lg font-display font-medium text-ink">Check schedule</h2>
+            <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+              Each completed show triggers one alert and is never sent twice.
             </p>
           </div>
 
-          <dl className="divide-y divide-slate-200/80 border-t border-b border-slate-200/80 text-xs">
-            <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <dt className="text-slate-500">Schedule</dt>
-              <dd className="font-mono text-slate-900 tabular-nums">{cronSchedule}</dd>
+          <dl className="divide-y divide-rule-subtle border-t border-b border-rule text-xs">
+            <div className="py-2.5 flex items-center justify-between gap-2">
+              <dt className="text-ink-faint">Cadence</dt>
+              <dd className="font-mono text-ink tabular-nums">{cronSchedule}</dd>
             </div>
-            <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <dt className="text-slate-500">Trigger Rule</dt>
-              <dd className="font-mono text-slate-900">PLANNING &amp;&amp; ep === total</dd>
+            <div className="py-2.5 flex items-center justify-between gap-2">
+              <dt className="text-ink-faint">Rule</dt>
+              <dd className="text-ink text-right">Planning · finale aired</dd>
             </div>
-            <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <dt className="text-slate-500">Deduplication Key</dt>
-              <dd className="font-mono text-slate-900">(user_id, media_id, event)</dd>
+            <div className="py-2.5 flex items-center justify-between gap-2">
+              <dt className="text-ink-faint">Duplicates</dt>
+              <dd className="text-ink">Sent once per show</dd>
             </div>
             {lastRunResult && (
-              <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-slate-500">Last Manual Check</dt>
-                <dd className="font-mono text-slate-900 tabular-nums">
+              <div className="py-2.5 flex items-center justify-between gap-2">
+                <dt className="text-ink-faint">Last manual check</dt>
+                <dd className="text-ink tabular-nums">
                   {formatRelativeTime(lastRunResult.checkedAt)}
                 </dd>
               </div>
@@ -322,136 +314,115 @@ export function WebhooksView({ user, cronSchedule, onUserUpdated }: WebhooksView
             type="button"
             disabled={runningCron || !user.hasWebhook}
             onClick={handleRunTriggerCheck}
-            className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+            className="w-full min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-ink bg-surface border border-rule rounded-[5px] hover:bg-sunken disabled:opacity-45 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" />
-            {runningCron ? 'Checking Cached Schedules...' : 'Run Trigger Check Now'}
+            {runningCron ? 'Checking schedules...' : 'Run check now'}
           </button>
           {!user.hasWebhook && (
-            <p className="text-xs text-slate-500 text-center">
-              Save a webhook destination first to run trigger checks.
+            <p className="text-xs text-ink-faint">
+              Save a destination first to run checks manually.
             </p>
           )}
-        </section>
+        </aside>
       </div>
 
-      {/* Deduplication Ledger Table */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900">
-              Sent Notifications Ledger
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              SQLite <span className="font-mono">sent_notifications</span> table preventing
-              duplicate alerts across cron cycles
-            </p>
-          </div>
-          <span className="text-xs font-mono tabular-nums text-slate-500 shrink-0">
+      {/* Alert History */}
+      <section className="space-y-3 pt-4 border-t border-rule">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="text-lg font-display font-medium text-ink">Alert history</h2>
+          <span className="text-xs text-ink-faint tabular-nums shrink-0">
             {notifications.length} {notifications.length === 1 ? 'record' : 'records'}
           </span>
         </div>
 
         {loadingLogs ? (
-          <div className="p-5 sm:p-6 space-y-3 animate-pulse">
-            <div className="h-4 bg-slate-200 rounded w-full" />
-            <div className="h-4 bg-slate-100 rounded w-5/6" />
+          <div className="py-6 space-y-3 animate-pulse">
+            <div className="h-4 bg-sunken rounded w-full" />
+            <div className="h-4 bg-sunken rounded w-5/6" />
           </div>
         ) : notifications.length === 0 ? (
-          <div className="p-8 sm:p-10 text-center">
-            <Bell className="w-5 h-5 text-slate-400 mx-auto" />
-            <p className="text-sm font-medium text-slate-900 mt-2">
-              No finale notifications dispatched yet
-            </p>
-            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Once a show on {user.username}&apos;s Planning list finishes airing and triggers a
-              webhook, its deduplication key is logged permanently here.
+          <div className="py-10 text-center border-t border-b border-rule-subtle">
+            <Bell className="w-4 h-4 text-ink-faint mx-auto" />
+            <p className="text-sm font-medium text-ink mt-2">No finale alerts sent yet</p>
+            <p className="text-xs text-ink-muted mt-1 max-w-md mx-auto leading-relaxed">
+              When a show on {user.username}&apos;s Planning list finishes airing and sends a
+              notification, it will be recorded here.
             </p>
           </div>
         ) : (
           <>
-            {/* Mobile Stacked Ledger Cards */}
-            <div className="md:hidden divide-y divide-slate-100">
+            <div className="md:hidden divide-y divide-rule-subtle border-t border-b border-rule">
               {notifications.map((row) => (
                 <div
                   key={`${row.userId}-${row.mediaId}-${row.eventType}-m`}
-                  className="p-4 space-y-1.5"
+                  className="py-3.5 space-y-1"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="text-sm font-medium text-slate-900 leading-snug">
-                      {row.showTitle}
-                    </div>
-                    <span className="font-mono tabular-nums text-xs text-slate-700 shrink-0">
+                    <div className="text-sm font-medium text-ink leading-snug">{row.showTitle}</div>
+                    <span className="font-mono tabular-nums text-xs text-ink-muted shrink-0">
                       Ep {row.episode}/{row.totalEpisodes}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                    <span className="capitalize text-slate-700">{row.webhookType}</span>
-                    <span aria-hidden="true">·</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+                    <span className="capitalize">{row.webhookType}</span>
+                    <span aria-hidden="true" className="text-ink-faint">·</span>
                     <span
                       className={
                         row.deliveryStatus === 'sent'
-                          ? 'font-medium text-emerald-700'
-                          : 'font-medium text-red-700'
+                          ? 'font-medium text-positive'
+                          : 'font-medium text-danger'
                       }
                     >
                       {row.deliveryStatus === 'sent'
-                        ? `Delivered (HTTP ${row.httpStatus ?? 200})`
-                        : row.errorMessage || `Failed (HTTP ${row.httpStatus ?? 'ERR'})`}
+                        ? `Delivered (${row.httpStatus ?? 200})`
+                        : row.errorMessage || `Failed (${row.httpStatus ?? 'ERR'})`}
                     </span>
                   </div>
-                  <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                  <div className="text-[11px] font-mono tabular-nums text-ink-faint">
                     {formatLocalDateTime(row.sentAt)}
                   </div>
                 </div>
               ))}
             </div>
 
-            {/* Desktop Ledger Table */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto border-t border-b border-rule">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium text-slate-500">
-                    <th className="py-2.5 px-5">Show</th>
-                    <th className="py-2.5 px-4">Event Type</th>
-                    <th className="py-2.5 px-4 text-right">Finale Ep</th>
+                  <tr className="border-b border-rule text-xs font-medium text-ink-faint">
+                    <th className="py-2.5 pr-4">Show</th>
+                    <th className="py-2.5 px-4 text-right">Finale</th>
                     <th className="py-2.5 px-4">Channel</th>
                     <th className="py-2.5 px-4">Outcome</th>
-                    <th className="py-2.5 px-5 text-right">Timestamp</th>
+                    <th className="py-2.5 pl-4 text-right">Sent</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
+                <tbody className="divide-y divide-rule-subtle text-sm">
                   {notifications.map((row) => (
-                    <tr
-                      key={`${row.userId}-${row.mediaId}-${row.eventType}`}
-                      className="hover:bg-slate-50/70"
-                    >
-                      <td className="py-3 px-5 font-medium text-slate-900 max-w-xs truncate">
+                    <tr key={`${row.userId}-${row.mediaId}-${row.eventType}`}>
+                      <td className="py-3 pr-4 font-medium text-ink max-w-xs truncate">
                         {row.showTitle}
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-600">
-                        {row.eventType}
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-ink-muted">
+                        Ep {row.episode}/{row.totalEpisodes}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-700">
-                        {row.episode}/{row.totalEpisodes}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-700 capitalize">
+                      <td className="py-3 px-4 text-xs text-ink-muted capitalize">
                         {row.webhookType}
                       </td>
                       <td className="py-3 px-4 text-xs">
                         <span
                           className={
                             row.deliveryStatus === 'sent'
-                              ? 'font-medium text-emerald-700'
-                              : 'font-medium text-red-700'
+                              ? 'font-medium text-positive'
+                              : 'font-medium text-danger'
                           }
                         >
                           {row.deliveryStatus === 'sent'
-                            ? `Delivered (HTTP ${row.httpStatus ?? 200})`
-                            : row.errorMessage || `Failed (HTTP ${row.httpStatus ?? 'ERR'})`}
+                            ? `Delivered (${row.httpStatus ?? 200})`
+                            : row.errorMessage || `Failed (${row.httpStatus ?? 'ERR'})`}
                         </span>
                       </td>
-                      <td className="py-3 px-5 text-right font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
+                      <td className="py-3 pl-4 text-right font-mono tabular-nums text-xs text-ink-faint whitespace-nowrap">
                         {formatLocalDateTime(row.sentAt)}
                       </td>
                     </tr>
