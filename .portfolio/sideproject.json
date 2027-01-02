@@ -5,7 +5,7 @@
   "year": "2026",
   "summary": "Turns any public AniList watchlist into a tokenized .ics calendar feed with deduplicated Discord and ntfy finale alerts.",
   "stack": ["React 19", "TypeScript", "Express", "Turso"],
-  "image": "../figures/koyomi_live.png",
+  "image": "../figures/koyomi_live.webp",
   "imageAlt": "Live screenshot of Koyomi showing the AniList airing calendar setup and schedule interface",
   "isLogoMark": false,
   "repoUrl": "https://github.com/RustyUjjwal/koyomi",
